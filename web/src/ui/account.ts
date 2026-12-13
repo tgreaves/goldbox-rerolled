@@ -151,7 +151,7 @@ function conflictsHtml(list: ConflictCopy[]): string {
 
 /** Fill the Account section of the settings panel and keep it current. */
 /** `gameOpen` false on the game list: no game's data to show, so no conflict copies there. */
-export function mountAccount(el: HTMLElement, gameOpen = true) {
+export function mountAccount(el: HTMLElement, gameOpen = true, start: 'view' | 'signup' = 'view') {
   let copies: ConflictCopy[] = []
   const draw = () => {
     el.innerHTML = render(accountStatus(), gameOpen)
@@ -248,7 +248,7 @@ export function mountAccount(el: HTMLElement, gameOpen = true) {
   }
 
   if (ui.mode === 'code' && !ui.code) ui.mode = 'view'
-  if (ui.mode !== 'code' && ui.mode !== 'sent') { ui.mode = 'view'; ui.message = '' }
+  if (ui.mode !== 'code' && ui.mode !== 'sent') { ui.mode = start; ui.message = '' }
   // a link from an email, once
   if (ui.link?.what === 'reset') { ui.mode = 'reset'; el.scrollIntoView?.({ block: 'start' }) }
   else if (ui.link?.what === 'confirm') {
@@ -268,6 +268,9 @@ export function mountAccount(el: HTMLElement, gameOpen = true) {
 function hasInput(el: HTMLElement) {
   return [...el.querySelectorAll<HTMLInputElement>('form.acct input')].some((i) => i.value !== '')
 }
+
+/** A link from an email is waiting to be taken (the site opens its account page for it). */
+export const accountLinkWaiting = () => ui.link !== null
 
 /** The account's short label for a button: "Sign in" or the name, with the sync state. */
 export function accountLabel(s: AccountStatus = accountStatus()): string {

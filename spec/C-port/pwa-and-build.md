@@ -106,8 +106,8 @@ Fixed at build time as `{ commit, dirty, date }`:
   prints anything (tracked files differ from the commit);
 - `date`: the build's date, UTC, `YYYY-MM-DD`.
 
-Shown as **`GoldBox Rerolled · version <commit>[ + local changes] · built <date>`** at the foot of
-the games screen and in Settings (IMP-073), and on every screen (IMP-106) as a corner tag
+Shown as **`GoldBox Rerolled · version <commit>[ + local changes] · built <date>`** in
+the site's footer (IMP-112) and in Settings (IMP-073), and on every other screen (IMP-106) as a corner tag
 **`<commit>[+] · <date>`**: top right, 10 px monospace in light grey on a translucent black, taking no
 input; an open dialog, which sits above the page, draws the same tag in the same place
 (`dialog[open]::before`, the text in the CSS variable `--build`), so it is never hidden. A commit of 7 to 40 hexadecimal digits links to

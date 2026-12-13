@@ -59,39 +59,69 @@ happen inside play.
 
 1. Apply the stored text size, party layout and graphics class ([ui-contract.md §9](ui-contract.md#9-settings)).
 2. Register the offline app (PWA build; [pwa-and-build.md §4](pwa-and-build.md#4-the-service-worker)).
-3. Open the game played last on this device (`goldbox.game`) when its files are stored; otherwise the
-   first game of the profile list whose files are stored; otherwise show the **games screen**
-   ([storage.md §2](storage.md#2-the-game-files-database)). A returning player therefore lands on the
-   title of the game they played last.
+3. When the address names a page of the site (`#/home`, `#/play`, `#/about`, `#/account`,
+   `#/account/signup`, or `#/`) or an emailed link is waiting ([accounts-and-sync.md §3.7](accounts-and-sync.md#37-email-addresses-and-links)),
+   show the **site** (§2.2) at that page. Otherwise open the game played last on this device
+   (`goldbox.game`) when its files are stored; otherwise the first game of the profile list whose
+   files are stored; otherwise show the site ([storage.md §2](storage.md#2-the-game-files-database)). A
+   returning player therefore lands on the title of the game they played last.
 
 **Opening a game** (`open`): remember it as the last game; start the account's sync for it when signed
 in ([accounts-and-sync.md §5.4](accounts-and-sync.md#54-when-it-runs)); set the page title to
 "GoldBox Rerolled: *game name*"; read the item name words from `START.EXE`; build the game font and
 the frame tiles from `8X8D1` ([rendering.md](rendering.md) §4–§5); then the **title** for a playable
-game, or the **asset viewer** for one that is not.
+game, or the **asset viewer** for one that is not. A page fragment in the address is removed (so Back or
+a reload starts afresh).
 
-### 2.2 The games screen
+### 2.2 The site
 
-Page title "GoldBox Rerolled". One centred column, in the colours of the games' boxes (IMP-093; the one
-screen not in the EGA palette, since no game's files are behind it): a parchment panel (`#ae9b66`, lighter
-towards the top left) on charcoal (`#262626`), a thick dark-red and a thin red stripe along its top and
-bottom; text in dark ink (`#1c1710`, quiet `#3b301d`) set in EB Garamond (OFL, bundled with the app so it
-works offline; Palatino, Georgia, serif without it); headings in red ink (`#98130d`), upper case with a ◆;
-each game a ruled row, red-edged when imported, its name in red small capitals; the main buttons
-charcoal plaques (`#1a1816`) with gold lettering (`#e2c37a`) and a gold edge, the others outlined in ink;
-focus a red outline. Under 30 rem the page margin narrows and the title's side rules go.
+(IMP-112, replacing the single games screen of IMP-093.) A bar along the top over pages on parchment,
+in the colours of the games' boxes (IMP-093; the one screen not in the EGA palette, since no game's
+files are behind it): a parchment panel (`#ae9b66`, lighter towards the top left) on charcoal
+(`#262626`), a thick dark-red and a thin red stripe along its top and bottom; text in dark ink
+(`#1c1710`, quiet `#3b301d`) set in EB Garamond (OFL, bundled with the app so it works offline;
+Palatino, Georgia, serif without it); headings in red ink (`#98130d`), upper case with a ◆; the main
+buttons charcoal plaques (`#1a1816`) with gold lettering (`#e2c37a`) and a gold edge, the others outlined
+in ink; focus a red outline.
 
-1. The heading "GoldBox Rerolled" on a charcoal plaque with a gold edge, gold small capitals, a red
-   double rule either side.
-2. The explanation (its first letter a drop capital): "This port plays the SSI Gold Box games from the game files of your own copy
-   (MS-DOS), for example the game's folder from the GOG release (the data files and `START.EXE`,
-   which holds the sound effects and the rules tables). They stay on this device: nothing is
-   uploaded, and after importing once the game works offline."
-3. The heading "Your games", then one row per game the port knows, in profile order (Pool of Radiance, Curse of the Azure Bonds, Secret of the Silver Blades),
-   each with its cover on the left (on top under 30 rem): for an imported game its title screen with the
+- **The bar** (charcoal, a gold rule under it, sticky at the top): "GoldBox Rerolled" in gold small
+  capitals (to Home), then **Home**, **Play**, **About** (upper case, the current page underlined in red),
+  the account link ("Sign in", or the signed-in name; only when a server answers,
+  [accounts-and-sync.md §5.11](accounts-and-sync.md#511-finding-the-server-and-the-status)) and a GitHub
+  icon (the repository, a new tab). Under 30 rem it is centred on two lines.
+- **The footer** (on the charcoal, gold-grey): the version line ([pwa-and-build.md §6](pwa-and-build.md#6-the-version-stamp))
+  and "An independent fan project, not affiliated with or endorsed by SSI or Wizards of the Coast.
+  Credits and legal" (to About). The corner version tag (IMP-106) is hidden while the site is shown.
+- **Pages** are addressed by the fragment: `#/home`, `#/play`, `#/about`, `#/account` (and
+  `#/account/signup`, the account section opened on its sign-up form when signed out). Following a link
+  or Back changes the page in place; the page title is "GoldBox Rerolled" on Home, else "GoldBox
+  Rerolled: Play | About | Account". Shown with no page named: Account when an emailed link is waiting,
+  Play when any game is imported, else Home. The games' Games button (party screen) and the asset
+  viewer's way back open Play.
+
+**Home**: the name on a charcoal plaque with a gold edge and red rules either side; "SSI's Gold Box
+role-playing games, in your browser" (italic); **Play now »** (to Play) and, when a server answers and
+no one is signed in, **Create an account** (to `#/account/signup`); "Bring your own copy of the game.
+Nothing to install, and your game files never leave your device." Then what the project is (a new engine
+for SSI's AD&D Gold Box games from 1988, rebuilt by studying the originals, playing the files of the
+player's own MS-DOS copy in a modern browser) and what it adds; **The games** (each game with its year
+and state: Pool of Radiance "Playable from start to finish.", the other two "Playable at an early stage:
+being built, expect gaps."); **How to start** (three numbered steps: the game's folder, Play, an optional
+account); **What it adds** (nine ruled cards in a grid: A 3D view, Maps, Combat, Magic, Towns and camp,
+Saving, Help at hand, Any device, Accounts), then that the rest is the original game, with a link to
+the register of improvements on GitHub; and, when a server answers and no one is signed in, a
+**Create an account** box.
+
+**Play**: the heading "Your games" and the explanation (its first letter a drop capital): "Each game
+plays from the files of your own copy of the MS-DOS game, for example its folder from the GOG release
+(the data files and `START.EXE`, which holds the sound effects and the rules tables). They stay on this
+device: nothing is uploaded, and after importing once the game works offline." Then:
+
+1. One row per game the port knows, in profile order (Pool of Radiance, Curse of the Azure Bonds, Secret of the Silver Blades),
+   each a ruled row, red-edged when imported, with its cover on the left (on top under 30 rem): for an imported game its title screen with the
    game's name (profile `title.cover`, TITLE records drawn at 320 × 200 from the stored `TITLE.DAX` alone,
    whole-pixel scaled, in a gold-edged frame), else a blank charcoal panel with a ◆ (hidden under 30 rem); then
-   the game's name, then in the quiet colour "imported", or "not imported: choose its *FOLDER*
+   the game's name in red small capitals, then in the quiet colour "imported", or "not imported: choose its *FOLDER*
    folder" (the profile's `folder`, `POOLRAD`, `CURSE`), then " · *note*" when the profile has one
    (CotAB: "early: being built, expect gaps"), then " · assets only" for a game that is not
    playable. Its buttons:
@@ -100,18 +130,25 @@ focus a red outline. Under 30 rem the page margin narrows and the title's side r
    |---|---|---|
    | **Play** (main; **View** for an assets-only game) | imported | "Loading *name*…", then open(game) |
    | **Import** / **Re-import** | always (Re-import when imported) | "Choose the *FOLDER* folder of *name*.", then the folder picker (§3) |
-   | **Remove** (quiet; tooltip "Forget this game's files (characters and saves are kept)") | imported | the confirmation "Remove *name*'s game files from this browser? Its characters and saved games are kept, and come back when you import it again." (OK / Cancel); on OK the game's files database is deleted ([storage.md §10](storage.md#10-removing-data)) and the screen redrawn |
+   | **Remove** (quiet; tooltip "Forget this game's files (characters and saves are kept)") | imported | the confirmation "Remove *name*'s game files from this browser? Its characters and saved games are kept, and come back when you import it again." (OK / Cancel); on OK the game's files database is deleted ([storage.md §10](storage.md#10-removing-data)) and the page redrawn |
 
-4. **Choose a game folder** (the main action when no game is imported) and **Choose files**
+2. **Choose a game folder** (the main action when no game is imported) and **Choose files**
    (tooltip "For browsers without a folder picker").
-5. A status line (quiet) for the import's progress and errors (§3).
-6. The **Account** box, when a server answers ([accounts-and-sync.md §6](accounts-and-sync.md#6-the-account-section));
-   absent without a server. It follows the games, which most visitors come for (until 2026-10-24 it
-   came before them).
-7. The version line at the foot ([pwa-and-build.md §6](pwa-and-build.md#6-the-version-stamp)).
+3. A status line (quiet) for the import's progress and errors (§3).
 
-First run: no game is imported, so the screen shows only the Import buttons and the two choosers,
-with **Choose a game folder** as the main action.
+**About**: About the project (the engine reimplemented from a specification of the originals, checked
+against them in DOSBox, open source on GitHub, the place for bug reports); Your game files (none come
+with it; read and kept in the browser, never uploaded; an account keeps only characters, saved games and
+settings); Credits and legal (the README's credits: SSI under licence from TSR, Chuck Kroegel and George
+MacDonald, Wizards of the Coast's marks, the independent-fan-project notice, the journals' sources and
+licence); a pointer to Privacy on the account page.
+
+**Account**: the Account section ([accounts-and-sync.md §6](accounts-and-sync.md#6-the-account-section))
+on its own page; without a server, "Accounts need the GoldBox Rerolled server, which this copy of the
+app is not running on. Everything is kept in this browser."
+
+First visit: no game is imported, so the site opens on Home; Play then shows only the Import buttons and the two
+choosers, with **Choose a game folder** as the main action.
 
 ## 3. Importing game files
 

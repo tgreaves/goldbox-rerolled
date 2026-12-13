@@ -35,7 +35,7 @@ decision D1). Every port-authored text is also listed in
   the original's pictures are drawn with whole-pixel scaling ([rendering.md](rendering.md)).
 - **The classic look** (IMP-057): the EGA palette for every colour (§2), square corners, the game's
   own 8 × 8 font and frame tiles by default (two settings switch them off). The exceptions take the
-  colours of the games' boxes: the games screen (IMP-093, [app-flow.md §2.2](app-flow.md#22-the-games-screen)),
+  colours of the games' boxes: the games screen (IMP-093, [app-flow.md §2.2](app-flow.md#22-the-site)),
   and, inside the game's frame, the party screen and the ☰ menu (IMP-094), the port's paper pages
   (Journal, Rules reference, Commissions, the ending, Load; IMP-095), the party screen's tools and the
   Debug panels (IMP-096), the character sheet, treasure, Buy, Heal, Settings and Account (IMP-097).
@@ -120,7 +120,7 @@ and **Debug** (IMP-033, IMP-054).
 
 ### 3.3 The party screen and the games screen
 
-Single centred columns ([app-flow.md §2](app-flow.md#22-the-games-screen),
+Single centred columns ([app-flow.md §2](app-flow.md#22-the-site),
 [§4](app-flow.md#5-the-party-screen)): the games screen at most about 40 em wide; the party screen
 at most about 60 em, with its header, the party cards in as many columns as fit (each at least
 about 17 em), a one-line message area, and the function groups (buttons in as many columns as fit,

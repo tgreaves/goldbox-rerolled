@@ -74,7 +74,7 @@ implementation's: *done*, or what remains.
 | IMP-090 | controllers | [ui-contract.md §8.5](ui-contract.md#85-controllers-imp-090), [§9](ui-contract.md#9-settings) | required | — | done |
 | IMP-091 | big pictures across the top; the ending's wide picture | [exploration-view.md §5](exploration-view.md#5-pictures-and-the-picture-layer), [app-flow.md §8](app-flow.md#8-the-ending) | required | — | done |
 | IMP-092 | the party screen in the game's frame | [rendering.md §4.2](rendering.md#42-panels) | setting | Borders: Original (default) / Plain | done |
-| IMP-093 | the games screen in the boxes' colours, the covers | [app-flow.md §2.2](app-flow.md#22-the-games-screen), [B-model/profile.md](../B-model/profile.md) `title.cover` | required | — | done |
+| IMP-093 | the games screen in the boxes' colours, the covers | [app-flow.md §2.2](app-flow.md#22-the-site), [B-model/profile.md](../B-model/profile.md) `title.cover` | required | — | done |
 | IMP-094 | the party screen and ☰ in the parchment look | [app-flow.md §5](app-flow.md#5-the-party-screen), [screens.md §2](screens.md#2-the--menu) | required | — | done |
 | IMP-095 | the paper pages (Journal, Rules reference, Commissions, the ending, Load); the play screen's surround | [screens.md §8](screens.md#8-the-journal), [§9](screens.md#9-commissions), [§10](screens.md#10-rules-reference), [§1.7](screens.md#17-load-saved-game), [app-flow.md §8](app-flow.md#8-the-ending), [ui-contract.md §3](ui-contract.md#3-screen-classes) | required | — | done |
 | IMP-096 | the party screen's tools and Debug in the parchment look | [screens.md §1](screens.md#1-the-party-screens-functions), [§12](screens.md#12-debug) | required | — | done |
@@ -152,6 +152,7 @@ implementation's: *done*, or what remains.
 | IMP-006 | export and import as the original's files | [storage.md §6](storage.md#6-journal-finds-and-the-gbr-sidecar), [§7](storage.md#7-export-and-import), [screens.md §1.8](screens.md#18-export-and-import) | required | — | done |
 | IMP-072 | accounts and server storage | [accounts-and-sync.md](accounts-and-sync.md) | optional (needs a server) | — | done |
 | IMP-111 | email addresses for accounts: confirmed sign-up, reset by email | [accounts-and-sync.md §3.7](accounts-and-sync.md#37-email-addresses-and-links), [§6](accounts-and-sync.md#6-the-account-section) | optional (needs a server) | — | done |
+| IMP-112 | the site: Home, Play, About, Account | [app-flow.md §2.2](app-flow.md#22-the-site) | required | — | done |
 | IMP-025 | the Debug panel | [screens.md §12](screens.md#12-debug), [port-data.md §6](../D-appendices/port-data.md#6-debug-jumps-and-finale), [B-model/host-contracts.md §3.1](../B-model/host-contracts.md#31-life-cycle) | optional (not part of the game) | — | done |
 
 **IMP-009** was never assigned: the register skips from IMP-008 to IMP-010.
@@ -170,6 +171,6 @@ the original switches its entry off (0x36DCD).
 
 ## Validation
 
-- Every IMP id of the register appears in §1–§5 (110 ids; IMP-009 unassigned), checked by listing
+- Every IMP id of the register appears in §1–§5 (111 ids; IMP-009 unassigned), checked by listing
   `^| IMP-` in [IMPROVEMENTS.md](../../IMPROVEMENTS.md) against this file (2026-10-25).
 - [CONFORMANCE.md](../CONFORMANCE.md), "Departures".

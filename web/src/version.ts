@@ -1,5 +1,5 @@
 // The running version, shown at the foot of the game list and in Settings so it is clear what is deployed.
-const REPO = 'https://github.com/tgreaves/goldbox-rerolled'
+export const REPO = 'https://github.com/tgreaves/goldbox-rerolled'
 
 /** "GoldBox Rerolled · abc1234 · built 2026-10-20", the commit linking to it on GitHub. */
 export function versionHtml(): string {

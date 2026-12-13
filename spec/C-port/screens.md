@@ -30,7 +30,7 @@ are the port's and are listed in [strings.md §6](../D-appendices/strings.md#6-s
 The screen, its groups and when each function is enabled: [app-flow.md §5](app-flow.md#5-the-party-screen).
 The functions open these dialogs ([ui-contract.md §7](ui-contract.md#7-dialogs)); their results go to
 the screen's message line. All of them but View character (the sheet, §3, the game's EGA window) are
-pages in the parchment look inside the game's frame (IMP-095, IMP-096; [app-flow.md §2.2](app-flow.md#22-the-games-screen)):
+pages in the parchment look inside the game's frame (IMP-095, IMP-096; [app-flow.md §2.2](app-flow.md#22-the-site)):
 fields cream with an ink edge, choices outlined in ink with the chosen one a gold-lettered charcoal
 plaque, labels and table headings in red small capitals, the game's pictures (portraits, combat icons)
 black in a gold edge, hot-key letters in red, the main button a charcoal plaque.
@@ -188,7 +188,7 @@ game's extensions); on an error "Import failed: *message*".
 Opened by **☰ Menu** or Escape while exploring (IMP-057). The Journal and the Commissions are on the
 command bar instead (IMP-107, [ui-contract.md §5](ui-contract.md#5-the-command-bar)). A panel "Menu" with one button per entry,
 each with a quiet second line; **Back to the game** at the foot. In the parchment look (IMP-094,
-[app-flow.md §2.2](app-flow.md#22-the-games-screen)) inside the game's frame: the heading in red ink with
+[app-flow.md §2.2](app-flow.md#22-the-site)) inside the game's frame: the heading in red ink with
 a ◆, each entry a ruled row with its name in red small capitals and the second line in ink, **Back to
 the game** a charcoal plaque lettered in gold; the panels it opens are the game's EGA windows.
 
@@ -678,7 +678,7 @@ Without `START.EXE`: "The party screen needs START.EXE: re-import the *FOLDER* f
 IMP-055; data and reveal rules in [port-data.md §4](../D-appendices/port-data.md#4-the-journal), storage
 of the finds in [storage.md §6](storage.md#6-journal-finds-and-the-gbr-sidecar). A wide panel
 "Journal" (at most 48 rem), a page of the printed *Adventurer's Journal* in the parchment look (IMP-095,
-[app-flow.md §2.2](app-flow.md#22-the-games-screen)) inside the game's frame: the tabs in ink, the open
+[app-flow.md §2.2](app-flow.md#22-the-site)) inside the game's frame: the tabs in ink, the open
 one a gold-lettered charcoal plaque; each entry under a rule, its heading in red small capitals, its
 text justified in ink with the first letter a red drop capital; the maps in a gold edge:
 

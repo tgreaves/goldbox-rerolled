@@ -16,9 +16,10 @@ import { installFrames } from './ui/frames'
 import { applyPartyLayout, applyScreen, applyTextSize } from './ui/settings'
 import { applyGfxClass } from './render/upscale'
 import { startGamepad } from './ui/gamepad'
-import { initAccount, onSettingsPulled, startAccount } from './store/account'
-import { mountAccount } from './ui/account'
-import { mountVersionTag, versionHtml } from './version'
+import { accountStatus, initAccount, onSettingsPulled, startAccount } from './store/account'
+import { accountLinkWaiting, mountAccount } from './ui/account'
+import { mountVersionTag } from './version'
+import { aboutHtml, accountPageHtml, homeHtml, pageFromHash, siteHtml, wireSite, type Page } from './ui/site'
 import { checkImport, healthSummary, keepHealth, lastHealth } from './store/health'
 import { setSoundDevice, soundDevice, toggleMute } from './audio/sfx'
 import { generator } from './rules/dice'
@@ -54,12 +55,20 @@ async function start() {
     try { v = localStorage.getItem('poolrad.sound') } catch { /* storage unavailable */ }
     setSoundDevice(v === 'tandy' || v === 'off' ? v : v === 'pc' ? 'pc' : soundDevice())
   })
+  // the site's pages when asked for by address (#/about …) or when an emailed link waits (IMP-112)
+  if (accountLinkWaiting() || pageFromHash(location.hash)) return showSite()
   // the game played last, else the first one with files stored
   for (const g of new Set([lastGame(), ...GAMES].filter((x): x is GameProfile => !!x))) {
     if (await GameFiles.stored(g)) return open(await GameFiles.load(g))
   }
-  showImport()
+  showSite()
 }
+
+/** The site's pages follow the address while one is on screen (a game takes the whole page). */
+addEventListener('hashchange', () => {
+  const r = pageFromHash(location.hash)
+  if (r && app.querySelector('.site')) void showSite(r.page, r.signup)
+})
 
 async function open(files: GameFiles) {
   setGame(files.game)
@@ -74,6 +83,8 @@ async function open(files: GameFiles) {
   keepHealth(files.game, await checkImport(files).catch(() => null))
   if (files.game.playable) title(files)
   else showViewer(app, files, showImport)
+  // the address back to the plain app while a game runs: Back or a bookmark then starts afresh
+  if (location.hash) try { history.replaceState(null, '', location.pathname + location.search) } catch { /* kept */ }
 }
 
 /** The title sequence, then the party screen. */
@@ -107,25 +118,49 @@ function healthHtml(g: GameProfile, stored: boolean): string {
     <p>Re-import the ${escapeHtml(g.folder)} folder from your copy of the game to put it right.</p></details>`
 }
 
-/** The games screen: every game the port knows, with Play, Import and Remove; also the first-run import. */
-async function showImport() {
-  document.title = 'GoldBox Rerolled'
+/** Back from a game (its Games button, the asset viewer): the site's Play page. */
+const showImport = () => showSite('play')
+
+/**
+ * The site (IMP-112): the bar and a page. Without one named, the address's page; else Account when an
+ * emailed link waits, Play when a game is imported, Home on a first visit.
+ */
+async function showSite(page?: Page, signup = false) {
   const stored = new Map<string, boolean>()
   for (const g of GAMES) stored.set(g.id, await GameFiles.stored(g).catch(() => false))
   const any = [...stored.values()].some(Boolean)
-  // a game stored before the health check (IMP-105), or in another tab: check it once, then draw again
-  const unchecked = GAMES.filter((g) => stored.get(g.id) && lastHealth(g) === null)
-  if (unchecked.length) void Promise.all(unchecked.map(async (g) => keepHealth(g, await checkImport(await GameFiles.load(g)).catch(() => [])))).then(() => { if (app.querySelector('.entry')) showImport() })
-  // the entry screen in the colours of the games' boxes (IMP-093): parchment, red ink, gold on charcoal
-  app.innerHTML = `
-    <section class="import entry parchment">
-      <div class="box">
-      <header class="plaque"><h1>GoldBox <span>Rerolled</span></h1></header>
-      <p class="lede">This port plays the SSI Gold Box games from the game files of your own copy (MS-DOS),
-      for example the game's folder from the GOG release (the data files and <code>START.EXE</code>,
-      which holds the sound effects and the rules tables). They stay on this device:
-      nothing is uploaded, and after importing once the game works offline.</p>
+  if (!page) {
+    const r = pageFromHash(location.hash)
+    page = accountLinkWaiting() ? 'account' : r?.page ?? (any ? 'play' : 'home')
+    signup = r?.signup ?? false
+  }
+  const want = `#/${page}${signup ? '/signup' : ''}`
+  if (location.hash !== want) try { history.replaceState(null, '', want) } catch { /* the address keeps the old page */ }
+  document.title = page === 'home' ? 'GoldBox Rerolled' : `GoldBox Rerolled: ${{ play: 'Play', about: 'About', account: 'Account' }[page]}`
+  const body = page === 'home' ? homeHtml() : page === 'about' ? aboutHtml() : page === 'account' ? accountPageHtml() : playHtml(stored, any)
+  app.innerHTML = siteHtml(page, body)
+  window.scrollTo(0, 0)
+  const root = app.querySelector<HTMLElement>('.site')!
+  wireSite(root)
+  void initAccount()
+  if (page === 'account') {
+    const sec = root.querySelector<HTMLElement>('.account-page')!
+    mountAccount(sec, false, signup && !accountStatus().user ? 'signup' : 'view')
+    // without a server the section stays empty: say so rather than show a blank page
+    const none = root.querySelector<HTMLElement>('.account-none')!
+    const check = () => { none.hidden = accountStatus().available !== false }
+    check(); setTimeout(check, 1500)
+  }
+  if (page === 'play') wirePlay(stored)
+}
+
+/** The Play page: every game the port knows, with Play, Import and Remove; also the first-run import. */
+function playHtml(stored: Map<string, boolean>, any: boolean): string {
+  return `
       <h2 class="rubric">Your games</h2>
+      <p class="lede">Each game plays from the files of your own copy of the MS-DOS game, for example its folder from the GOG
+      release (the data files and <code>START.EXE</code>, which holds the sound effects and the rules tables). They stay on
+      this device: nothing is uploaded, and after importing once the game works offline.</p>
       <ul class="games">${GAMES.map((g) => `<li class="${stored.get(g.id) ? 'stored' : ''}">
         ${stored.get(g.id) ? `<canvas class="cover" data-cover="${g.id}" width="320" height="200" role="img" aria-label="${esc(g.name)}: the title screen"></canvas>`
           : `<div class="cover blank" aria-hidden="true"><span>◆</span></div>`}
@@ -137,12 +172,14 @@ async function showImport() {
         </div></div></li>`).join('')}</ul>
       <div class="actions"><button class="${any ? '' : 'primary'}" id="folder">Choose a game folder</button> <button id="files" title="For browsers without a folder picker">Choose files</button></div>
       <p class="muted" id="status"></p>
-      <section class="account-sec account-top" aria-label="Account"></section>
-      <footer class="version muted small">${versionHtml()}</footer>
-      </div>
       <input type="file" id="dirInput" webkitdirectory multiple hidden />
-      <input type="file" id="fileInput" multiple hidden />
-    </section>`
+      <input type="file" id="fileInput" multiple hidden />`
+}
+
+function wirePlay(stored: Map<string, boolean>) {
+  // a game stored before the health check (IMP-105), or in another tab: check it once, then draw again
+  const unchecked = GAMES.filter((g) => stored.get(g.id) && lastHealth(g) === null)
+  if (unchecked.length) void Promise.all(unchecked.map(async (g) => keepHealth(g, await checkImport(await GameFiles.load(g)).catch(() => [])))).then(() => { if (app.querySelector('.page-play')) void showSite('play') })
   const status = app.querySelector<HTMLParagraphElement>('#status')!
   // each imported game's cover: its title screen with the game's name (profile title.cover), from TITLE.DAX alone
   for (const c of app.querySelectorAll<HTMLCanvasElement>('canvas[data-cover]')) {
@@ -158,11 +195,6 @@ async function showImport() {
       c.classList.add('drawn')
     }).catch(() => { /* the blank cover stays */ })
   }
-  // sign in or create an account before any game is open (IMP-072); after the games, which most come for;
-  // hidden when no server answers
-  const acct = app.querySelector<HTMLElement>('.account-sec')!
-  mountAccount(acct, false)
-  void initAccount()
   const dirInput = app.querySelector<HTMLInputElement>('#dirInput')!
   const fileInput = app.querySelector<HTMLInputElement>('#fileInput')!
   let expected: GameProfile | null = null
@@ -213,7 +245,7 @@ async function showImport() {
     if (!confirm(`Remove ${g.name}'s game files from this browser? Its characters and saved games are kept, and come back when you import it again.`)) return
     await GameFiles.remove(g)
     keepHealth(g, null)
-    showImport()
+    void showSite('play')
   }))
   app.querySelector('#folder')?.addEventListener('click', pick)
   app.querySelector('#files')?.addEventListener('click', () => fileInput.click())
