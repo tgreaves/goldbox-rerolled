@@ -48,10 +48,6 @@ The modern-UX pass of 2026-10-24 to 26 (IMP-087 to IMP-110) is done; Tristan pic
 
 ## Waiting on Tristan
 
-- Postmark for the public server (https://goldboxrerolled.games, live since 2026-12-13): a Postmark
-  server token and the domain's sender signature (DKIM and Return-Path records in Cloudflare, DNS-only),
-  then `POSTMARK_API_KEY` and `EMAIL_FROM` in `~/goldbox/.env` on the VPS. Until then sign-up emails go
-  to the container's log and nobody outside can finish signing up.
 - The next game after Silver Blades (Pools of Darkness and the others need their GOG files unpacked
   outside the repository first; none are on the server yet).
 - Whether to resume clean-room builds (work-plan step 8, on hold).

@@ -149,7 +149,7 @@ close disassemblers (REA's Ghidra sessions) after use, no unbounded background j
 - `server/` (accounts and sync) is **public at https://goldboxrerolled.games** since 2026-12-13: Docker
   on Tristan's DigitalOcean VPS (`ssh vme`; repo `~/goldbox-rerolled`, compose `~/goldbox`, container
   `goldbox-rerolled` on the `docker_default` network) behind the Compunet Cloudflare tunnel, open
-  sign-up with email confirmation (IMP-111; Postmark token in `~/goldbox/.env`, not in git). Update:
+  sign-up with email confirmation (IMP-111; Postmark live since 2026-12-13, token and `EMAIL_FROM` in `~/goldbox/.env`, mode 600, not in git). Update:
   `cd ~/goldbox-rerolled && git pull && cd ~/goldbox && GIT_COMMIT=$(git -C ../goldbox-rerolled rev-parse
   --short HEAD) docker compose up -d --build`. It also runs on the dev server's LAN as a systemd user
   service (port 8080, `docs/environment.md`, emails to its log). Every change there is internet-facing
