@@ -451,6 +451,7 @@ r0 (8, bolt)  r1 (9)   r2 (10)    r3 (11)
   6. On the first bounce only, with `bonus`, if the wall-to-caster cost ≤ 8, 8 more half-squares are spent.
   7. The line walker (`FUN_46c1_01a0` init, `FUN_46c1_02cc` step) is Bresenham on the major axis: error 2·minor − major, a diagonal step when the error is ≥ 0 (so a tie goes diagonal first); the 26-byte record carries the cumulative cost as a byte (+2 straight, +3 diagonal). The step stops at the end point without moving.
   8. Every stop calls `28bc` on the cell reached, which hits whatever creature stands there (so a 2×2 creature can be hit again when the bolt stops on its second cell) and reports a bounce when the cell's movement byte is 0xFF. A cell value 0 (off the field) ends the bolt.
+  9. Nobody is spared: the step loop stops on any occupant other than the last one hit (0x40FC6–0x40FD2) and `28bc` hits it (0x40E2F–0x40E73), with no test against the caster; the only test of the caster's square is at the start, where a bolt aimed at it is not cast (0x40EDA–0x40EEC). A bolt that rebounds back through the caster therefore hits the caster, a breather included (effect 88: Tyranthraxus can be struck by his own breath and fall to it) (O; G agrees: "rebound all the way to the caster").
 - **Magic Missile** (`1439`): damage `roll(L >> 1, 4) + (L >> 1)`, type 8, so a level-1 caster does 0 (the guide says (L+1)/2 × (1d4+1); confirm in play).
 
 ### Cast (O, `FUN_3aae_2414(var result, auto, spell)`)
