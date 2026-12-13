@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createApp, type App } from '../../server/app.ts'
 import type { Config } from '../../server/config.ts'
+import type { Mail } from '../../server/mail.ts'
 import { unzip } from '../src/store/savefiles'
 import { parseSave } from '../src/data/save'
 
@@ -30,7 +31,17 @@ function webRoot() {
 
 function config(over: Partial<Config> = {}): Config {
   return { port: 0, host: '127.0.0.1', dataDir: temp(), webRoot: webRoot(), cookieSecure: false, trustProxy: true, signup: 'open',
-    maxUsers: 1000, quota: 20 * 1024 * 1024, sessionTtl: 24 * 3600 * 1000 * 30, scryptN: 1 << 10, logRequests: false, ...over }
+    maxUsers: 1000, quota: 20 * 1024 * 1024, sessionTtl: 24 * 3600 * 1000 * 30, scryptN: 1 << 10, logRequests: false,
+    publicUrl: 'https://play.example.test/', postmarkToken: '', postmarkStream: 'outbound', emailFrom: '', ...over }
+}
+
+/** Every email the server sent (IMP-111); `mailWorks` false makes sending fail. */
+let outbox: Mail[] = []
+let mailWorks = true
+/** The token of the last link of a kind sent to an address. */
+function lastLink(to: string, what: 'confirm' | 'reset'): string | null {
+  const m = [...outbox].reverse().find((x) => x.to.toLowerCase() === to.toLowerCase() && x.text.includes(`#${what}=`))
+  return m ? /#(?:confirm|reset)=([A-Za-z0-9_-]{43})/.exec(m.text)![1] : null
 }
 
 let ipCounter = 0
@@ -54,7 +65,14 @@ class Client {
     const data = type.includes('json') ? await r.json() : new Uint8Array(await r.arrayBuffer())
     return { status: r.status, data: data as any, headers: r.headers }
   }
-  signup(user: string, password = 'a long password', extra = {}) { return this.req('POST', '/api/v1/signup', { user, password, ...extra }) }
+  /** Sign up and follow the emailed link, as a player would (IMP-111); the sign-up's answer when it was refused. */
+  async signup(user: string, password = 'a long password', extra: Record<string, unknown> = {}) {
+    const email = (extra.email as string | undefined) ?? `${user.normalize('NFKC').toLowerCase().replace(/[^a-z0-9_-]/g, 'x') || 'x'}@example.test`
+    const r = await this.req('POST', '/api/v1/signup', { user, password, email, ...extra })
+    if (r.status !== 200) return r
+    const token = lastLink(email, 'confirm')
+    return token ? this.req('POST', '/api/v1/confirm', { token }) : r
+  }
   login(user: string, password = 'a long password') { return this.req('POST', '/api/v1/login', { user, password }) }
   me() { return this.req('GET', '/api/v1/me') }
   put(game: string, kind: string, id: string, base: number, files: { name: string; data: Uint8Array }[] = [], meta: object = {}) {
@@ -66,7 +84,9 @@ class Client {
 let app: App
 let base = ''
 async function start(over: Partial<Config> = {}) {
-  app = await createApp(config(over))
+  outbox = []
+  mailWorks = true
+  app = await createApp(config(over), { mailer: async (m) => { if (!mailWorks) return false; outbox.push(m); return true } })
   base = `http://127.0.0.1:${await app.listen(0, '127.0.0.1')}`
   return app
 }
@@ -136,10 +156,10 @@ describe('server: sign-up', () => {
     const r = await c.signup('Player_One')
     expect(r.status).toBe(200)
     expect(r.data.user).toBe('player_one')
-    expect(r.data.recoveryCode).toMatch(/^([0-9A-Z]{4}-){4}[0-9A-Z]{4}$/)
+    expect(r.data.emailAddress).toBe('player_one@example.test')
     expect(c.setCookie).toMatch(/HttpOnly; SameSite=Lax/)
     expect(c.setCookie).not.toMatch(/Secure/)
-    expect((await c.me()).data.user).toBe('player_one') // signed in straight away
+    expect((await c.me()).data.user).toBe('player_one') // signed in once the link is followed
     expect((await new Client(base).signup('PLAYER_ONE')).status).toBe(409)
     // names, passwords and codes are taken in NFKC form: full-width letters are the same name
     expect((await new Client(base).signup('\uff30\uff4c\uff41\uff59\uff45\uff52_one')).status).toBe(409)
@@ -148,7 +168,7 @@ describe('server: sign-up', () => {
     // only hashes on disk
     const acc = readFileSync(join(app.accounts.usersDir, 'player_one', 'account.json'), 'utf8')
     expect(acc).not.toContain('a long password')
-    expect(acc).not.toContain(r.data.recoveryCode.replace(/-/g, ''))
+    expect(JSON.parse(acc)).not.toHaveProperty('recovery') // no recovery codes since IMP-111
   })
   it('needs the custom header and JSON', async () => {
     await start()
@@ -237,22 +257,24 @@ describe('server: sign-in, sessions and passwords', () => {
     expect((await new Client(base).login('carol')).status).toBe(401)
     expect((await new Client(base).login('carol', 'another long one')).status).toBe(200)
   })
-  it('recovers an account with its recovery code, once', async () => {
+  it('recovers an account made before email with its recovery code, once', async () => {
+    // an account from before IMP-111: no address, a recovery code
+    await app.accounts.create('dave', 'a long password')
+    const recoveryCode = (await app.accounts.newRecovery('dave'))!
     const a = new Client(base)
-    const { recoveryCode } = (await a.signup('dave')).data
+    await a.login('dave')
     const r0 = new Client(base)
     expect((await r0.req('POST', '/api/v1/recover', { user: 'dave', code: 'AAAA-BBBB-CCCC-DDDD-EEEE', newPassword: 'a new long password' })).status).toBe(401)
     const r = await r0.req('POST', '/api/v1/recover', { user: 'Dave', code: recoveryCode.toLowerCase(), newPassword: 'a new long password' })
     expect(r.status).toBe(200)
     expect(r.data.recoveryCode).not.toBe(recoveryCode)
     expect((await r0.me()).data.user).toBe('dave')
+    expect((await r0.me()).data.emailAddress).toBeNull() // asked to add one
     expect((await a.me()).data.user).toBeNull() // the other session ended
     expect((await new Client(base).login('dave', 'a new long password')).status).toBe(200)
     expect((await new Client(base).req('POST', '/api/v1/recover', { user: 'dave', code: recoveryCode, newPassword: 'yet another password' })).status).toBe(401)
-    // a new code on request, with the password
-    const fresh = await r0.req('POST', '/api/v1/recovery-code', { password: 'a new long password' })
-    expect(fresh.data.recoveryCode).toMatch(/-/)
-    expect((await new Client(base).req('POST', '/api/v1/recover', { user: 'dave', code: r.data.recoveryCode, newPassword: 'yet another password' })).status).toBe(401)
+    // no new codes on request any more
+    expect((await r0.req('POST', '/api/v1/recovery-code', { password: 'a new long password' })).status).toBe(404)
   })
   it('limits recovery attempts', async () => {
     await new Client(base).signup('erin')
@@ -307,7 +329,7 @@ describe('server: data', () => {
     expect((await a.req('PUT', '/api/v1/games/por/saves/A', { base: 0, meta: { x: '\u20ac'.repeat(6000) }, files: [] })).status).toBe(400)
     // nothing was written anywhere
     expect(readdirSync(join(app.accounts.usersDir, 'gina'))).toEqual(['account.json'])
-    expect(readdirSync(app.accounts.dataDir).sort()).toEqual(['invites', 'sessions', 'users'])
+    expect(readdirSync(app.accounts.dataDir).sort()).toEqual(['emails', 'invites', 'links', 'sessions', 'users'])
   })
   it('accepts a stem with the punctuation DOS names allow', async () => {
     const a = new Client(base)
@@ -439,6 +461,152 @@ describe.skipIf(!dir || !existsSync(join(dir, 'SAVGAMA.DAT')))('server: a real s
   })
 })
 
+describe('server: email addresses and links (IMP-111)', () => {
+  beforeEach(() => start())
+  it('makes the account only when the emailed link is followed, once', async () => {
+    const c = new Client(base)
+    const r = await c.req('POST', '/api/v1/signup', { user: 'Frank', email: ' Frank@Example.test ', password: 'a long password' })
+    expect(r.status).toBe(200)
+    expect(r.data).toEqual({ pending: true, email: 'Frank@Example.test' })
+    expect(await app.accounts.get('frank')).toBeNull() // nothing yet
+    expect((await c.me()).data.user).toBeNull()
+    expect(outbox).toHaveLength(1)
+    expect(outbox[0].subject).toMatch(/confirm your account/)
+    expect(outbox[0].text).toContain('https://play.example.test/#confirm=') // PUBLIC_URL, the token in the fragment
+    const token = lastLink('frank@example.test', 'confirm')!
+    expect(readFileSync(join(app.accounts.linksDir, readdirSync(app.accounts.linksDir)[0]), 'utf8')).not.toContain(token) // only its hash is kept
+    const ok = await c.req('POST', '/api/v1/confirm', { token })
+    expect(ok.status).toBe(200)
+    expect(ok.data).toEqual({ user: 'frank', emailAddress: 'Frank@Example.test', made: true })
+    expect((await c.me()).data).toMatchObject({ user: 'frank', emailAddress: 'Frank@Example.test' })
+    expect((await new Client(base).req('POST', '/api/v1/confirm', { token })).status).toBe(410) // single use
+    expect((await new Client(base).req('POST', '/api/v1/confirm', { token: 'x'.repeat(43) })).status).toBe(410)
+  })
+  it('lets a link expire', async () => {
+    await new Client(base).req('POST', '/api/v1/signup', { user: 'late', email: 'late@example.test', password: 'a long password' })
+    const f = join(app.accounts.linksDir, readdirSync(app.accounts.linksDir)[0])
+    writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), expires: Date.now() - 1 }))
+    expect((await new Client(base).req('POST', '/api/v1/confirm', { token: lastLink('late@example.test', 'confirm') })).status).toBe(410)
+    expect(await app.accounts.get('late')).toBeNull()
+  })
+  it('keeps a waiting name for its address, and a new request replaces the old link', async () => {
+    const ask = (email: string) => new Client(base).req('POST', '/api/v1/signup', { user: 'grace', email, password: 'a long password' })
+    expect((await ask('grace@example.test')).status).toBe(200)
+    expect((await ask('someone.else@example.test')).status).toBe(409)
+    const first = lastLink('grace@example.test', 'confirm')
+    expect((await ask('GRACE@example.test')).status).toBe(200) // the same address asks again
+    expect((await new Client(base).req('POST', '/api/v1/confirm', { token: first })).status).toBe(410)
+    expect((await new Client(base).req('POST', '/api/v1/confirm', { token: lastLink('grace@example.test', 'confirm') })).status).toBe(200)
+  })
+  it('does not tell a sign-up that an address has an account; its owner is told instead', async () => {
+    await new Client(base).signup('heidi', 'a long password', { email: 'heidi@example.test' })
+    outbox = []
+    const r = await new Client(base).req('POST', '/api/v1/signup', { user: 'heidi2', email: 'Heidi@Example.test', password: 'a long password' })
+    expect(r.status).toBe(200)
+    expect(r.data).toEqual({ pending: true, email: 'Heidi@Example.test' })
+    expect(outbox).toHaveLength(1)
+    expect(outbox[0].subject).toMatch(/already have an account/)
+    expect(outbox[0].text).toContain('heidi')
+    expect(outbox[0].text).not.toContain('#confirm=')
+    expect(await app.accounts.get('heidi2')).toBeNull()
+  })
+  it('asks for an address, and refuses when the email cannot be sent', async () => {
+    expect((await new Client(base).req('POST', '/api/v1/signup', { user: 'ivan', password: 'a long password' })).data.error).toMatch(/email address is needed/)
+    expect((await new Client(base).req('POST', '/api/v1/signup', { user: 'ivan', email: 'not an address', password: 'a long password' })).status).toBe(400)
+    mailWorks = false
+    expect((await new Client(base).req('POST', '/api/v1/signup', { user: 'ivan', email: 'ivan@example.test', password: 'a long password' })).status).toBe(503)
+    expect(readdirSync(app.accounts.linksDir)).toHaveLength(0) // no link left waiting
+  })
+  it('resets a forgotten password by an emailed link, once, without telling which addresses exist', async () => {
+    const a = new Client(base)
+    await a.signup('judy', 'a long password', { email: 'judy@example.test' })
+    outbox = []
+    const unknown = await new Client(base).req('POST', '/api/v1/forgot', { email: 'nobody@example.test' })
+    const known = await new Client(base).req('POST', '/api/v1/forgot', { email: 'JUDY@example.test' })
+    expect(unknown.status).toBe(200)
+    expect(unknown.data).toEqual(known.data)
+    expect(outbox).toHaveLength(1)
+    expect(outbox[0].to).toBe('judy@example.test') // the account's own address, as confirmed
+    expect(outbox[0].text).toContain('https://play.example.test/#reset=')
+    const token = lastLink('judy@example.test', 'reset')!
+    const b = new Client(base)
+    expect((await b.req('POST', '/api/v1/reset', { token, newPassword: 'short' })).status).toBe(400)
+    const r = await b.req('POST', '/api/v1/reset', { token, newPassword: 'a brand new password' })
+    expect(r.status).toBe(200)
+    expect((await b.me()).data.user).toBe('judy')
+    expect((await a.me()).data.user).toBeNull() // signed out everywhere else
+    expect((await new Client(base).login('judy', 'a brand new password')).status).toBe(200)
+    expect((await new Client(base).req('POST', '/api/v1/reset', { token, newPassword: 'yet another password' })).status).toBe(410)
+  })
+  it('lets a reset link die when the password changes another way', async () => {
+    const a = new Client(base)
+    await a.signup('kate', 'a long password', { email: 'kate@example.test' })
+    await new Client(base).req('POST', '/api/v1/forgot', { email: 'kate@example.test' })
+    await a.req('POST', '/api/v1/password', { password: 'a long password', newPassword: 'changed by hand' })
+    expect((await new Client(base).req('POST', '/api/v1/reset', { token: lastLink('kate@example.test', 'reset'), newPassword: 'from the old link' })).status).toBe(410)
+  })
+  it('sends one address at most three emails an hour', async () => {
+    await new Client(base).signup('liam', 'a long password', { email: 'liam@example.test' })
+    outbox = []
+    for (let i = 0; i < 5; i++) expect((await new Client(base).req('POST', '/api/v1/forgot', { email: 'liam@example.test' })).status).toBe(200)
+    expect(outbox).toHaveLength(2) // the confirmation was the first of the three
+  })
+  it('adds or changes an address by a confirmed link, and drops the old recovery code', async () => {
+    await app.accounts.create('mona', 'a long password')
+    const code = (await app.accounts.newRecovery('mona'))!
+    await new Client(base).signup('nina', 'a long password', { email: 'nina@example.test' })
+    const c = new Client(base)
+    await c.login('mona')
+    expect((await c.req('POST', '/api/v1/email', { email: 'mona@example.test', password: 'wrong password!' })).status).toBe(403)
+    expect((await c.req('POST', '/api/v1/email', { email: 'nina@example.test', password: 'a long password' })).status).toBe(409)
+    const r = await c.req('POST', '/api/v1/email', { email: 'mona@example.test', password: 'a long password' })
+    expect(r.data).toEqual({ sent: true, email: 'mona@example.test' })
+    expect((await c.me()).data.emailAddress).toBeNull() // not until the link is followed
+    expect((await new Client(base).req('POST', '/api/v1/confirm', { token: lastLink('mona@example.test', 'confirm') })).data).toEqual({ user: 'mona', emailAddress: 'mona@example.test' })
+    expect((await c.me()).data.emailAddress).toBe('mona@example.test')
+    expect((await new Client(base).req('POST', '/api/v1/recover', { user: 'mona', code, newPassword: 'a new long password' })).status).toBe(401)
+    // a second change frees the first address
+    await c.req('POST', '/api/v1/email', { email: 'mona2@example.test', password: 'a long password' })
+    await new Client(base).req('POST', '/api/v1/confirm', { token: lastLink('mona2@example.test', 'confirm') })
+    expect((await app.accounts.emailOwner('mona@example.test'))).toBeNull()
+    expect((await app.accounts.emailOwner('MONA2@example.test'))?.name).toBe('mona')
+    // deleting the account frees its address too
+    await c.req('POST', '/api/v1/delete-account', { password: 'a long password' })
+    expect((await app.accounts.emailOwner('mona2@example.test'))).toBeNull()
+  })
+})
+
+describe('Postmark and the email settings (IMP-111)', () => {
+  it('posts plain text to Postmark with the server token, untracked, and reports a refusal as false', async () => {
+    const { postmarkMailer } = await import('../../server/mail.ts')
+    const calls: { url: string; init: RequestInit }[] = []
+    let answer = new Response('{"ErrorCode":0,"Message":"OK"}', { status: 200 })
+    const send = postmarkMailer('tok-123', 'GoldBox Rerolled <noreply@example.test>', 'outbound',
+      (async (url: string, init: RequestInit) => { calls.push({ url, init }); return answer }) as unknown as typeof fetch)
+    expect(await send({ to: 'a@example.test', subject: 'Hi', text: 'Body' })).toBe(true)
+    expect(calls[0].url).toBe('https://api.postmarkapp.com/email')
+    expect((calls[0].init.headers as Record<string, string>)['X-Postmark-Server-Token']).toBe('tok-123')
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ From: 'GoldBox Rerolled <noreply@example.test>', To: 'a@example.test', Subject: 'Hi', TextBody: 'Body',
+      MessageStream: 'outbound', TrackOpens: false, TrackLinks: 'None' })
+    answer = new Response('{"ErrorCode":406,"Message":"Inactive recipient"}', { status: 422 })
+    const errors: string[] = []
+    const orig = console.error
+    console.error = (m: string) => { errors.push(m) }
+    try { expect(await send({ to: 'b@example.test', subject: 'Hi', text: 'Body' })).toBe(false) } finally { console.error = orig }
+    expect(errors[0]).toMatch(/406/)
+    expect(errors[0]).not.toContain('b@example.test') // the log never holds an address
+  })
+  it('needs PUBLIC_URL (https) and EMAIL_FROM with a Postmark token, and never takes links from a request', async () => {
+    const { loadConfig } = await import('../../server/config.ts')
+    expect(loadConfig({}).publicUrl).toBe('http://localhost:8080/')
+    expect(loadConfig({ PUBLIC_URL: 'https://goldboxrerolled.games' }).publicUrl).toBe('https://goldboxrerolled.games/')
+    expect(() => loadConfig({ POSTMARK_API_KEY: 'x', EMAIL_FROM: 'a@b.c' })).toThrow(/PUBLIC_URL/)
+    expect(() => loadConfig({ POSTMARK_API_KEY: 'x', PUBLIC_URL: 'https://x.test' })).toThrow(/EMAIL_FROM/)
+    expect(() => loadConfig({ POSTMARK_API_KEY: 'x', EMAIL_FROM: 'a@b.c', PUBLIC_URL: 'http://x.test' })).toThrow(/https/)
+    expect(loadConfig({ POSTMARK_API_KEY: 'x', EMAIL_FROM: 'a@b.c', PUBLIC_URL: 'https://x.test/play?q=1#h' }).publicUrl).toBe('https://x.test/play/')
+  })
+})
+
 describe('admin CLI', () => {
   const run = (dataDir: string, args: string[], input = '') =>
     spawnSync(process.execPath, [join(import.meta.dirname, '..', '..', 'server', 'admin.ts'), ...args], { env: { ...process.env, DATA_DIR: dataDir }, input, encoding: 'utf8' })
@@ -446,7 +614,12 @@ describe('admin CLI', () => {
     const d = temp()
     const add = run(d, ['add-user', 'Tristan'], 'a long password\n')
     expect(add.status, add.stderr).toBe(0)
-    expect(add.stdout).toMatch(/Created tristan\. Recovery code .*: ([0-9A-Z]{4}-){4}[0-9A-Z]{4}/)
+    expect(add.stdout).toMatch(/Created tristan \(no email address/)
+    expect(run(d, ['add-user', 'withmail', '--email', 'Me@Example.test'], 'a long password\n').stdout).toMatch(/Created withmail with Me@Example.test/)
+    expect(run(d, ['add-user', 'samemail', '--email', 'me@example.test'], 'a long password\n').stderr).toMatch(/belongs to another account/)
+    expect(run(d, ['set-email', 'tristan', 'tristan@example.test']).stdout).toMatch(/now tristan@example.test/)
+    expect(run(d, ['list-users']).stdout).toMatch(/^withmail .*Me@Example.test$/m)
+    run(d, ['remove-user', 'withmail', '--yes'])
     expect(run(d, ['add-user', 'shorty'], 'short\n').status).toBe(1)
     expect(run(d, ['list-users']).stdout).toMatch(/^tristan /m)
     await start({ dataDir: d })
@@ -457,12 +630,12 @@ describe('admin CLI', () => {
     expect((await new Client(base).login('tristan')).status).toBe(403)
     expect(run(d, ['list-users']).stdout).toMatch(/LOCKED/)
     run(d, ['enable-user', 'tristan'])
-    expect(run(d, ['reset-password', 'tristan'], 'another long one\n').stdout).toMatch(/New recovery code/)
+    expect(run(d, ['reset-password', 'tristan'], 'another long one\n').stdout).toMatch(/signed out everywhere/)
     expect((await new Client(base).login('tristan', 'another long one')).status).toBe(200)
     const inv = run(d, ['create-invite', '--days', '2'])
     expect(inv.stdout).toMatch(/Invite code .*: ([0-9A-Z]{4}-){4}[0-9A-Z]{4}/)
     expect(run(d, ['stats']).stdout).toMatch(/accounts\s+1 .*\n.*sessions\s+\d+ stored\n.*invites\s+1 open/)
-    expect(run(d, ['prune']).stdout).toMatch(/Deleted \d+ expired sessions and 0 expired invites/)
+    expect(run(d, ['prune']).stdout).toMatch(/Deleted \d+ expired sessions, 0 expired invites and 0 expired email links/)
     expect(run(d, ['remove-user', 'tristan']).stdout).toMatch(/Not deleted/)
     expect(run(d, ['remove-user', 'tristan', '--yes']).stdout).toMatch(/deleted/)
     expect(existsSync(join(d, 'users', 'tristan'))).toBe(false)

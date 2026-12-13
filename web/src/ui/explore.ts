@@ -2638,7 +2638,7 @@ export function showExplore(app: HTMLElement, files: GameFiles, start: Start, ba
     const item = (cmd: string, label: string, note: string) => `<li><button data-go="${cmd}">${label}<small>${note}</small></button></li>`
     dialog.innerHTML = `<h2>Menu</h2>
       <ul class="mainmenu">
-        ${accountStatus().available ? item('account', accountLabel(), accountStatus().user ? 'your saves on the server, sync, password' : 'keep your saves on the server and play on any device') : ''}
+        ${accountStatus().available ? item('account', accountLabel(), accountStatus().user ? (accountStatus().email === null ? 'add an email address, to reset a forgotten password' : 'your saves on the server, sync, password') : 'keep your saves on the server and play on any device') : ''}
         ${item('save', 'Save', 'any time, slots A–J')}
         ${item('settings', 'Settings', 'speed, sound, font, borders, motion, text size, graphics')}
         ${item('rules', 'Rules reference', 'classes, races, abilities, combat numbers, spells')}

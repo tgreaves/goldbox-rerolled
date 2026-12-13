@@ -3,20 +3,23 @@
 import { createInterface } from 'node:readline'
 import { loadConfig } from './config.ts'
 import { Accounts, normaliseName, passwordProblem, reservedName } from './accounts.ts'
+import { normaliseEmail } from './mail.ts'
 import { Storage } from './storage.ts'
 import { duSize } from './fsutil.ts'
 
 const HELP = `GoldBox Rerolled admin
 
-  add-user <name>          create an account (password prompted, or the first line of stdin)
-  reset-password <name>    set a new password; signs the user out everywhere, prints a new recovery code
+  add-user <name> [--email <address>]   create an account (password prompted, or the first line of stdin);
+                           the address is taken as confirmed
+  set-email <name> <address|--none>   give an account an address (taken as confirmed), or remove it
+  reset-password <name>    set a new password; signs the user out everywhere
   disable-user <name>      lock an account: it cannot sign in and its sessions end
   enable-user <name>       unlock it
   remove-user <name> [--yes]   delete an account and all its data
-  list-users               names, created, locked, storage used
+  list-users               names, created, locked, email address, storage used
   create-invite [--days N] a single-use sign-up code (SIGNUP=invite), valid N days (default 7)
   stats                    accounts, sessions, invites, storage used
-  prune                    delete expired sessions and invites
+  prune                    delete expired sessions, invites and email links
 
 Settings come from the same environment variables as the server (DATA_DIR, ...).`
 
@@ -81,15 +84,27 @@ async function main(argv: string[]) {
       if (!name) throw new Error('give a name: 3 to 24 letters, digits, - or _')
       if (reservedName(name)) throw new Error('that name is reserved')
       if (await accounts.get(name)) throw new Error(`${name} already exists`)
-      const r = await accounts.create(name, await newPassword(), { ignoreLimit: true })
-      if (!r.ok) throw new Error(`not created (${r.reason})`)
-      console.log(`Created ${name}. Recovery code (give it to them; shown once): ${r.recoveryCode}`)
+      const i = args.indexOf('--email')
+      const email = i >= 0 ? normaliseEmail(args[i + 1]) : undefined
+      if (i >= 0 && !email) throw new Error('--email takes an email address')
+      const r = await accounts.create(name, await newPassword(), { ignoreLimit: true, ...(email ? { email } : {}) })
+      if (!r.ok) throw new Error(`not created (${r.reason === 'email' ? 'that address belongs to another account' : r.reason})`)
+      console.log(`Created ${name}${email ? ` with ${email}` : ' (no email address: they cannot reset a forgotten password themselves until they add one)'}.`)
+      break
+    }
+    case 'set-email': {
+      const name = await need()
+      const none = args[1] === '--none'
+      const email = none ? null : normaliseEmail(args[1])
+      if (!none && !email) throw new Error('give an email address, or --none')
+      if (!(await accounts.setEmail(name, email))) throw new Error('that address belongs to another account')
+      console.log(email ? `${name}'s address is now ${email}.` : `${name} has no email address now.`)
       break
     }
     case 'reset-password': {
       const name = await need()
       await accounts.setPassword(name, await newPassword())
-      console.log(`Password changed; ${name} is signed out everywhere. New recovery code: ${await accounts.newRecovery(name)}`)
+      console.log(`Password changed; ${name} is signed out everywhere.`)
       break
     }
     case 'disable-user':
@@ -113,7 +128,7 @@ async function main(argv: string[]) {
       for (const name of await accounts.list()) {
         const a = await accounts.get(name)
         if (!a) continue
-        console.log(`${name.padEnd(24)} created ${new Date(a.created).toISOString().slice(0, 10)}  ${a.disabled ? 'LOCKED ' : '       '} ${mb(await storage.used(name))}`)
+        console.log(`${name.padEnd(24)} created ${new Date(a.created).toISOString().slice(0, 10)}  ${a.disabled ? 'LOCKED ' : '       '} ${mb(await storage.used(name)).padStart(9)}  ${a.email ?? '(no email)'}`)
       }
       break
     }
@@ -139,7 +154,7 @@ async function main(argv: string[]) {
     }
     case 'prune': {
       const r = await accounts.prune()
-      console.log(`Deleted ${r.sessions} expired sessions and ${r.invites} expired invites.`)
+      console.log(`Deleted ${r.sessions} expired sessions, ${r.invites} expired invites and ${r.links} expired email links.`)
       break
     }
     default:

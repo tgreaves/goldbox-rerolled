@@ -25,6 +25,10 @@ Environment=TRUST_PROXY=0
 Environment=SIGNUP=open
 Environment=MAX_USERS=1000
 Environment=QUOTA_MB=20
+# Email (IMP-111): unset, each email (with its link) is written to this service's log instead
+# Environment=PUBLIC_URL=https://games.example.org/
+# Environment=POSTMARK_API_KEY=...
+# Environment=EMAIL_FROM=GoldBox Rerolled <noreply@games.example.org>
 Restart=on-failure
 RestartSec=5
 # hardening that works for user services

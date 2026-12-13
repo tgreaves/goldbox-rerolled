@@ -724,6 +724,10 @@ dialog.panel form.acct { display: grid; gap: 0.5rem; justify-content: stretch; m
 .acct-field input { background: var(--field); border: 1px solid var(--line); padding: 0.45rem 0.6rem; min-height: 44px; min-width: 0; }
 .acct-field input:focus { border-color: var(--accent); outline: none; }
 .acct-code strong { font-family: ui-monospace, monospace; font-size: 1.3rem; color: var(--accent); letter-spacing: 0.05em; user-select: all; }
+/* email (IMP-111): the nudge to add an address, and a link-styled button in running text */
+.acct-nudge { border: 1px solid var(--accent); padding: 0.4rem 0.75rem; margin: 0.5rem 0; }
+.acct-nudge p { margin: 0.2rem 0 0.4rem; }
+button.linklike { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; text-transform: none; letter-spacing: normal; }
 .account-sec .nc-opts { margin: 0.5rem 0; }
 .acct-copies { list-style: none; padding: 0; margin: 0.4rem 0; display: grid; gap: 0.4rem; }
 .acct-copies li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem; align-items: center; }
@@ -885,6 +889,8 @@ a.button:hover, a.button:focus-visible { border-color: var(--accent); outline: n
 .parchment .acct-field input { background: #fff6dd; color: var(--ink); border: 1px solid var(--rule); border-radius: 2px; }
 .parchment .acct-field input:focus { border-color: var(--red); }
 .parchment .acct-code strong { color: var(--red-deep); }
+.parchment .acct-nudge { border-color: var(--red); background: #ffffff1a; }
+.parchment button.linklike { background: none; border: 0; color: var(--red-deep); box-shadow: none; }
 .parchment .message { color: var(--red-deep); }
 .entry .version { border-top: 1px solid var(--rule); padding-top: 0.6rem; font-size: 0.85rem; }
 .parchment :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }

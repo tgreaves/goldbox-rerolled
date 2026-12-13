@@ -19,6 +19,10 @@ services:
       TRUST_PROXY: "1"        # take the client address from the proxy's X-Forwarded-For
       # SESSION_DAYS: "30"
       # LOG_REQUESTS: "1"
+      # email (IMP-111): without POSTMARK_API_KEY the emails go to the log (docs/server.md, "Email")
+      PUBLIC_URL: https://${DOMAIN:-localhost}/
+      # POSTMARK_API_KEY: ${POSTMARK_API_KEY}
+      # EMAIL_FROM: "GoldBox Rerolled <noreply@${DOMAIN:-localhost}>"
     volumes:
       - gbr-data:/data
     # reachable from this host only; Caddy reaches it over the compose network

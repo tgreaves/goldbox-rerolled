@@ -63,7 +63,7 @@ Output from `automap.py`, `gfx.py` and the interpreter contains game text and ar
 
 ## Server and accounts (optional)
 
-The app works on its own, with everything kept in the browser. The small server in `server/` serves it and adds accounts: each player's saved games, autosave, characters, party, journal finds and settings are kept on the server (per game, in the original file formats) and synced to every browser they sign in on, with offline changes queued and clashes kept as conflict copies. The game files are never uploaded. Players sign up in Settings → Account (or by invite, or the admin CLI makes accounts); there is a recovery code instead of email, data export and account deletion.
+The app works on its own, with everything kept in the browser. The small server in `server/` serves it and adds accounts: each player's saved games, autosave, characters, party, journal finds and settings are kept on the server (per game, in the original file formats) and synced to every browser they sign in on, with offline changes queued and clashes kept as conflict copies. The game files are never uploaded. Players sign up in Settings → Account with an email address confirmed by link (or by invite, or the admin CLI makes accounts); forgotten passwords are reset by email (sent through Postmark), and there is data export and account deletion.
 
 ```sh
 cd web && npm ci && npm run build && cd ..

@@ -22,7 +22,8 @@ async function start(quota = 20 * 1024 * 1024) {
   mkdirSync(join(webRoot, 'assets'))
   writeFileSync(join(webRoot, 'index.html'), 'x')
   app = await createApp({ port: 0, host: '127.0.0.1', dataDir, webRoot, cookieSecure: false, trustProxy: false, signup: 'open',
-    maxUsers: 100, quota, sessionTtl: 3600_000, scryptN: 1 << 10, logRequests: false })
+    maxUsers: 100, quota, sessionTtl: 3600_000, scryptN: 1 << 10, logRequests: false,
+    publicUrl: 'http://localhost/', postmarkToken: '', postmarkStream: 'outbound', emailFrom: '' }, { mailer: async () => true })
   base = `http://127.0.0.1:${await app.listen(0, '127.0.0.1')}`
   await app.accounts.create('player', 'a long password')
 }

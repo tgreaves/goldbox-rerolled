@@ -31,6 +31,8 @@ export interface AccountStatus {
   /** records the server refused */
   refused: number
   used?: number
+  /** signed in: the account's confirmed address, null when it has none yet (IMP-111) */
+  email?: string | null
 }
 
 const ls = {
@@ -148,7 +150,7 @@ export async function probe() {
   try {
     const me = await api!.me()
     if (!me) { emit({ available: false, user: null }); return }
-    emit({ available: true, online: true, config: me, user: me.user, used: me.used })
+    emit({ available: true, online: true, config: me, user: me.user, used: me.used, email: me.emailAddress })
   } catch {
     // offline: keep showing the account this browser belongs to
     emit({ available: status.owner ? true : status.available ?? false, online: false })
@@ -166,7 +168,7 @@ export function syncNow() {
   return guarded(async () => {
     await sync?.pull()
     const me = await api!.me().catch(() => null)
-    if (me) emit({ used: me.used, config: me })
+    if (me) emit({ used: me.used, config: me, email: me.emailAddress })
   })
 }
 
@@ -199,14 +201,48 @@ export async function signIn(user: string, password: string) {
   await signedIn(r.user)
 }
 
-/** A new account; returns its recovery code (shown once). */
-export async function signUp(user: string, password: string, invite?: string): Promise<string> {
-  const r = await post<{ user: string; recoveryCode: string }>('signup', { user, password, invite })
-  await signedIn(r.user)
-  return r.recoveryCode
+/**
+ * Ask for a new account (IMP-111): the server emails a link, and the account is made when it is
+ * followed (confirmLink). Returns the address the link went to.
+ */
+export async function signUp(user: string, email: string, password: string, invite?: string): Promise<string> {
+  return (await post<{ pending: boolean; email: string }>('signup', { user, email, password, invite })).email
 }
 
-/** A forgotten password: the recovery code sets a new one; returns the next recovery code. */
+/**
+ * A followed link from an email: a new account (`made`, and signed in here) or a new address for an
+ * account. `user` is whose it was; `signedIn` whether this browser is now signed in as them.
+ */
+export async function confirmLink(token: string): Promise<{ user: string; email: string; made: boolean; signedIn: boolean }> {
+  api ??= new HttpApi(new URL('api/v1/', document.baseURI).href)
+  const r = await post<{ user: string; emailAddress: string; made?: boolean }>('confirm', { token })
+  const me = await api.me().catch(() => null)
+  const here = me?.user === r.user
+  if (here) emit({ available: true, config: me, user: me!.user, used: me!.used, email: me!.emailAddress })
+  return { user: r.user, email: r.emailAddress, made: !!r.made, signedIn: here }
+}
+
+/** Take the account a link signed this browser in to: its data replaces this browser's (signIn's rule). */
+export const takeSignedIn = (user: string) => signedIn(user)
+
+/** A forgotten password: a reset link goes to the address, if an account has it (the answer is the same either way). */
+export async function forgotPassword(email: string) {
+  await post('forgot', { email })
+}
+
+/** A new password from a reset link; signs in here and out everywhere else. Returns the account's name. */
+export async function resetPassword(token: string, newPassword: string): Promise<string> {
+  api ??= new HttpApi(new URL('api/v1/', document.baseURI).href)
+  return (await post<{ user: string }>('reset', { token, newPassword })).user
+}
+
+/** Add or change the account's address: it is used once the link emailed to it is followed. */
+export async function changeEmail(email: string, password: string): Promise<{ sent: boolean; email: string }> {
+  const r = await post<{ sent: boolean; email: string }>('email', { email, password })
+  return { sent: r.sent, email: r.email ?? email }
+}
+
+/** A forgotten password on an account made before email (IMP-111): its recovery code sets a new one; returns the next code. */
 export async function recover(user: string, code: string, newPassword: string): Promise<string> {
   const r = await post<{ user: string; recoveryCode: string }>('recover', { user, code, newPassword })
   await signedIn(r.user)
@@ -215,10 +251,6 @@ export async function recover(user: string, code: string, newPassword: string): 
 
 export async function changePassword(password: string, newPassword: string) {
   await post('password', { password, newPassword })
-}
-
-export async function newRecoveryCode(password: string): Promise<string> {
-  return (await post<{ recoveryCode: string }>('recovery-code', { password })).recoveryCode
 }
 
 /** Sign out; with forget, this browser's copy of the player's data (every game) is removed too. */

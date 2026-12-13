@@ -6,7 +6,7 @@ import { createApp } from './app.ts'
 const config = loadConfig()
 const app = await createApp(config)
 const port = await app.listen()
-console.log(`GoldBox Rerolled on http://${config.host}:${port}/ (data ${config.dataDir}, app ${config.webRoot}, sign-up ${config.signup}${config.cookieSecure ? '' : ', insecure cookies'}${config.trustProxy ? ', behind a proxy' : ''})`)
+console.log(`GoldBox Rerolled on http://${config.host}:${port}/ (data ${config.dataDir}, app ${config.webRoot}, sign-up ${config.signup}${config.cookieSecure ? '' : ', insecure cookies'}${config.trustProxy ? ', behind a proxy' : ''}, email ${config.postmarkToken ? 'by Postmark' : 'to this log (no POSTMARK_API_KEY)'}, links to ${config.publicUrl})`)
 
 let stopping = false
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {

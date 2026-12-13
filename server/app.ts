@@ -2,7 +2,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { stat } from 'node:fs/promises'
 import type { Config } from './config.ts'
-import { Accounts, Limiter, normaliseCode, normaliseName, passwordProblem, reservedName, PASSWORD_MIN, type Account } from './accounts.ts'
+import { Accounts, LINK_TTL, Limiter, hashPassword, normaliseCode, normaliseName, passwordProblem, reservedName, PASSWORD_MIN, type Account } from './accounts.ts'
+import { emailKey, logMailer, normaliseEmail, postmarkMailer, type Mailer } from './mail.ts'
 import { FILE_RE, GAME_RE, KINDS, LIMITS, Storage, isKind, type Meta, type RecordFile } from './storage.ts'
 import { StorageError } from './fsutil.ts'
 import { securityHeaders, serveStatic } from './static.ts'
@@ -32,7 +33,8 @@ export interface App {
   close(): Promise<void>
 }
 
-export async function createApp(config: Config): Promise<App> {
+export async function createApp(config: Config, opts: { mailer?: Mailer } = {}): Promise<App> {
+  const mailer = opts.mailer ?? (config.postmarkToken ? postmarkMailer(config.postmarkToken, config.emailFrom, config.postmarkStream) : logMailer())
   const accounts = new Accounts(config.dataDir, { scryptN: config.scryptN, sessionTtl: config.sessionTtl, maxUsers: config.maxUsers })
   await accounts.init()
   const storage = new Storage(accounts.usersDir, config.quota)
@@ -46,9 +48,27 @@ export async function createApp(config: Config): Promise<App> {
     recoverIp: new Limiter(10, 15 * MINUTE),
     recoverUser: new Limiter(5, 15 * MINUTE),
     reauthUser: new Limiter(10, 15 * MINUTE),
+    // emails (IMP-111): asking for a reset link, and how many any one address is sent
+    forgotIp: new Limiter(10, 15 * MINUTE),
+    mailTo: new Limiter(3, 60 * MINUTE),
+    confirmIp: new Limiter(20, 15 * MINUTE),
   }
 
-  const publicConfig = () => ({ server: 'goldbox-rerolled', api: 1, signup: config.signup, passwordMin: PASSWORD_MIN, quota: config.quota })
+  const publicConfig = () => ({ server: 'goldbox-rerolled', api: 1, signup: config.signup, passwordMin: PASSWORD_MIN, quota: config.quota, email: true })
+
+  // ---------------------------------------------------------------- emails (IMP-111)
+
+  /** A link into the app; the token rides in the fragment, which browsers never send to a server. */
+  const linkUrl = (what: 'confirm' | 'reset', token: string) => `${config.publicUrl}#${what}=${token}`
+  const SIGN = '\n\nGoldBox Rerolled\n'
+
+  /** Send to an address, at most three a hour each; false when refused or not sent. */
+  async function mailTo(to: string, subject: string, text: string): Promise<boolean> {
+    const key = emailKey(to)
+    if (limits.mailTo.blocked(key)) return false
+    limits.mailTo.hit(key)
+    return mailer({ to, subject, text: text + SIGN })
+  }
 
   function clientIp(req: IncomingMessage): string {
     if (config.trustProxy) {
@@ -156,7 +176,8 @@ export async function createApp(config: Config): Promise<App> {
     if (path === 'me' && method === 'GET') {
       const token = cookieToken(req)
       const acc = await accounts.session(token, () => setCookie(res, token!))
-      return send(res, 200, { ...publicConfig(), user: acc?.name ?? null, used: acc ? await storage.used(acc.name) : undefined })
+      return send(res, 200, { ...publicConfig(), user: acc?.name ?? null, used: acc ? await storage.used(acc.name) : undefined,
+        ...(acc ? { emailAddress: acc.email ?? null } : {}) })
     }
     if (path === 'login' && method === 'POST') {
       const body = await readBody(req, SMALL_BODY)
@@ -181,6 +202,7 @@ export async function createApp(config: Config): Promise<App> {
       return send(res, 200, { user: null })
     }
     if (path === 'signup' && method === 'POST') {
+      // IMP-111: the account is made only when the emailed link is followed (POST confirm), within a day
       if (config.signup === 'off') throw new HttpError(403, 'sign-up is closed')
       const body = await readBody(req, SMALL_BODY)
       const ip = clientIp(req)
@@ -189,18 +211,117 @@ export async function createApp(config: Config): Promise<App> {
       const name = normaliseName(body.user)
       if (!name) throw new HttpError(400, 'names are 3 to 24 letters, digits, - or _')
       if (reservedName(name)) throw new HttpError(400, 'that name is reserved')
+      const email = normaliseEmail(body.email)
+      if (!email) throw new HttpError(400, 'an email address is needed, to confirm the account and reset a forgotten password')
       const problem = passwordProblem(body.password)
       if (problem) throw new HttpError(400, problem)
       if (config.signup === 'invite' && typeof body.invite !== 'string') throw new HttpError(403, 'an invite code is needed')
       if (await accounts.get(name)) throw new HttpError(409, 'that name is taken')
+      // a name waiting for another address's confirmation is taken until that link expires
+      const waiting = (await accounts.pendingSignups()).filter((p) => p.user === name)
+      if (waiting.some((p) => emailKey(p.email) !== emailKey(email))) throw new HttpError(409, 'that name is taken')
       if ((await accounts.count()) >= config.maxUsers) throw new HttpError(503, 'no new accounts can be made at the moment')
+      if (limits.mailTo.blocked(emailKey(email))) throw new HttpError(429, 'too many emails to that address; try again later', { retryAfter: limits.mailTo.blocked(emailKey(email)) })
       if (config.signup === 'invite' && !(await accounts.takeInvite(body.invite))) throw new HttpError(403, 'that invite code is not valid')
-      const made = await accounts.create(name, body.password as string)
-      if (!made.ok) {
-        throw made.reason === 'exists' ? new HttpError(409, 'that name is taken') : new HttpError(503, 'no new accounts can be made at the moment')
+      const owner = await accounts.emailOwner(email)
+      if (owner) {
+        // the same answer as a new address, so the form does not tell who has an account; the owner is told instead
+        await mailTo(email, 'GoldBox Rerolled: you already have an account',
+          `Someone (probably you) asked to make a GoldBox Rerolled account named ${name} with this address.\n\n` +
+          `This address already belongs to the account ${owner.name}. Sign in with that name; if you have forgotten its password, ` +
+          `use "Forgot password" on the sign-in form.\n\nIf this was not you, you need do nothing.`)
+        return send(res, 200, { pending: true, email })
       }
-      await signIn(res, req, (await accounts.get(name))!)
-      return send(res, 200, { user: name, recoveryCode: made.recoveryCode })
+      await accounts.dropLinks('signup', name, email) // asking again replaces the earlier link
+      const now = Date.now()
+      const token = await accounts.createLink({ kind: 'signup', user: name, email, pw: await hashPassword(body.password as string, config.scryptN), created: now, expires: now + LINK_TTL.signup })
+      const sent = await mailTo(email, 'GoldBox Rerolled: confirm your account',
+        `Welcome to GoldBox Rerolled.\n\nTo make your account ${name}, open this link within 24 hours:\n\n${linkUrl('confirm', token)}\n\n` +
+        `If you did not ask for an account, ignore this email: nothing is made without the link.`)
+      if (!sent) { await accounts.takeLink(token); throw new HttpError(503, 'the confirmation email could not be sent; try again later') }
+      return send(res, 200, { pending: true, email })
+    }
+    if (path === 'confirm' && method === 'POST') {
+      // a followed link: a sign-up (the account is made and signed in) or a new address for an account
+      const body = await readBody(req, SMALL_BODY)
+      const ip = clientIp(req)
+      limited(limits.confirmIp, ip)
+      const link = await accounts.takeLink(body.token)
+      if (!link || link.kind === 'reset') {
+        limits.confirmIp.hit(ip)
+        throw new HttpError(410, 'this link has expired or was already used')
+      }
+      if (link.kind === 'email') {
+        if (!(await accounts.get(link.user))) throw new HttpError(410, 'this link has expired or was already used')
+        if (!(await accounts.setEmail(link.user, link.email))) throw new HttpError(409, 'that address now belongs to another account')
+        return send(res, 200, { user: link.user, emailAddress: link.email })
+      }
+      const made = await accounts.create(link.user, link.pw, { email: link.email })
+      if (!made.ok) {
+        throw made.reason === 'exists' ? new HttpError(409, 'that name was taken while the link waited: sign up again with another')
+          : made.reason === 'email' ? new HttpError(409, 'that address now belongs to another account')
+          : new HttpError(503, 'no new accounts can be made at the moment')
+      }
+      await signIn(res, req, (await accounts.get(link.user))!)
+      return send(res, 200, { user: link.user, emailAddress: link.email, made: true })
+    }
+    if (path === 'forgot' && method === 'POST') {
+      // always the same answer, whether or not the address has an account
+      const body = await readBody(req, SMALL_BODY)
+      const ip = clientIp(req)
+      limited(limits.forgotIp, ip)
+      limits.forgotIp.hit(ip)
+      const email = normaliseEmail(body.email)
+      if (!email) throw new HttpError(400, 'that is not an email address')
+      const acc = await accounts.emailOwner(email)
+      if (acc && !acc.disabled) {
+        await accounts.dropLinks('reset', acc.name)
+        const now = Date.now()
+        const token = await accounts.createLink({ kind: 'reset', user: acc.name, gen: acc.gen, created: now, expires: now + LINK_TTL.reset })
+        await mailTo(acc.email!, 'GoldBox Rerolled: reset your password',
+          `Someone (probably you) asked to reset the password of the GoldBox Rerolled account ${acc.name}.\n\n` +
+          `To choose a new password, open this link within an hour:\n\n${linkUrl('reset', token)}\n\n` +
+          `If you did not ask, ignore this email: your password stays as it is.`)
+      }
+      return send(res, 200, { sent: true })
+    }
+    if (path === 'reset' && method === 'POST') {
+      const body = await readBody(req, SMALL_BODY)
+      const ip = clientIp(req)
+      limited(limits.confirmIp, ip)
+      const problem = passwordProblem(body.newPassword)
+      if (problem) throw new HttpError(400, problem)
+      const link = await accounts.takeLink(body.token)
+      const acc = link?.kind === 'reset' ? await accounts.get(link.user) : null
+      // a link stops working once the password has changed in any other way (the generation moved on)
+      if (!link || link.kind !== 'reset' || !acc || acc.gen !== link.gen) {
+        limits.confirmIp.hit(ip)
+        throw new HttpError(410, 'this link has expired or was already used')
+      }
+      if (acc.disabled) throw new HttpError(403, 'this account is locked')
+      await accounts.setPassword(acc.name, body.newPassword as string) // every session ends
+      await signIn(res, req, (await accounts.get(acc.name))!)
+      return send(res, 200, { user: acc.name })
+    }
+    if (path === 'email' && method === 'POST') {
+      // add or change the account's address: it is the account's once the emailed link is followed
+      const acc = await requireUser(req, res)
+      const body = await readBody(req, SMALL_BODY)
+      const email = normaliseEmail(body.email)
+      if (!email) throw new HttpError(400, 'that is not an email address')
+      await reauth(acc, body.password)
+      const owner = await accounts.emailOwner(email)
+      if (owner && owner.name !== acc.name) throw new HttpError(409, 'that address belongs to another account')
+      if (owner) return send(res, 200, { sent: false, emailAddress: acc.email })
+      if (limits.mailTo.blocked(emailKey(email))) throw new HttpError(429, 'too many emails to that address; try again later', { retryAfter: limits.mailTo.blocked(emailKey(email)) })
+      await accounts.dropLinks('email', acc.name)
+      const now = Date.now()
+      const token = await accounts.createLink({ kind: 'email', user: acc.name, email, created: now, expires: now + LINK_TTL.email })
+      const sent = await mailTo(email, 'GoldBox Rerolled: confirm your email address',
+        `To use this address for the GoldBox Rerolled account ${acc.name}, open this link within 24 hours:\n\n${linkUrl('confirm', token)}\n\n` +
+        `Password resets will then come here. If you did not ask for this, ignore this email.`)
+      if (!sent) { await accounts.takeLink(token); throw new HttpError(503, 'the confirmation email could not be sent; try again later') }
+      return send(res, 200, { sent: true, email })
     }
     if (path === 'recover' && method === 'POST') {
       const body = await readBody(req, SMALL_BODY)
@@ -210,7 +331,7 @@ export async function createApp(config: Config): Promise<App> {
       if (name) limited(limits.recoverUser, name)
       const problem = passwordProblem(body.newPassword)
       if (problem) throw new HttpError(400, problem)
-      const acc = await accounts.checkRecovery(name, normaliseCode(body.code))
+      const acc = await accounts.checkRecovery(name, normaliseCode(body.code)) // only accounts made before email, with no address yet
       if (!acc) {
         limits.recoverIp.hit(ip)
         if (name) limits.recoverUser.hit(name)
@@ -231,12 +352,6 @@ export async function createApp(config: Config): Promise<App> {
       await accounts.setPassword(acc.name, body.newPassword as string) // signs out everywhere
       await signIn(res, req, (await accounts.get(acc.name))!)
       return send(res, 200, { user: acc.name })
-    }
-    if (path === 'recovery-code' && method === 'POST') {
-      const acc = await requireUser(req, res)
-      const body = await readBody(req, SMALL_BODY)
-      await reauth(acc, body.password)
-      return send(res, 200, { recoveryCode: await accounts.newRecovery(acc.name) })
     }
     if (path === 'delete-account' && method === 'POST') {
       const acc = await requireUser(req, res)

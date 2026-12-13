@@ -128,13 +128,16 @@ original writes it, so it too can be copied into a DOSBox game folder.
 |---|---|---|---|
 | `GET health` | — | — | `{ ok: true }`; 503 `{ ok: false }` when `DATA_DIR` is not a reachable directory |
 | `GET config` | — | — | the public configuration (below) |
-| `GET me` | optional | — | the public configuration plus `user`, `used` |
-| `POST signup` | — | `{ user, password, invite? }` | `{ user, recoveryCode }`; signed in |
+| `GET me` | optional | — | the public configuration plus `user`, `used`, `emailAddress` |
+| `POST signup` | — | `{ user, email, password, invite? }` | `{ pending: true, email }`; a link is emailed (IMP-111) |
+| `POST confirm` | — | `{ token }` | `{ user, emailAddress, made? }`; a sign-up's link: signed in |
+| `POST forgot` | — | `{ email }` | `{ sent: true }`, whatever the address |
+| `POST reset` | — | `{ token, newPassword }` | `{ user }`; signed in |
+| `POST email` | required | `{ email, password }` | `{ sent, email }`; a link is emailed to the new address |
 | `POST login` | — | `{ user, password }` | `{ user }`; signed in |
 | `POST logout` | optional | any or none | `{ user: null }`; signed out |
-| `POST recover` | — | `{ user, code, newPassword }` | `{ user, recoveryCode }`; signed in |
+| `POST recover` | — | `{ user, code, newPassword }` | `{ user, recoveryCode }`; signed in (accounts made before IMP-111 without an address) |
 | `POST password` | required | `{ password, newPassword }` | `{ user }`; signed in afresh |
-| `POST recovery-code` | required | `{ password }` | `{ recoveryCode }` |
 | `POST delete-account` | required | `{ password }` | `{ user: null, deleted: true }`; signed out |
 | `GET export` | required | — | a ZIP ([§4.5](#45-the-data-export)) |
 | `GET games/<game>` | required | — | `{ records: Listed[] }` |
@@ -150,12 +153,14 @@ not allowed`. "Required" means 401 `signed out` without a valid session.
 **Public configuration** (`config`, and the start of `me`):
 
 ```json
-{ "server": "goldbox-rerolled", "api": 1, "signup": "open", "passwordMin": 10, "quota": 20971520 }
+{ "server": "goldbox-rerolled", "api": 1, "signup": "open", "passwordMin": 10, "quota": 20971520, "email": true }
 ```
 
 `signup` is `open`, `invite` or `off`; `passwordMin` the minimum password length in characters;
-`quota` the per-account quota in bytes. **`me`** adds `user` (the signed-in account's name, or
-`null`) and, when signed in, `used` (bytes the account's records take, [§4.4](#44-quota)). A client
+`quota` the per-account quota in bytes; `email` that sign-up asks for an address (IMP-111). **`me`**
+adds `user` (the signed-in account's name, or `null`) and, when signed in, `used` (bytes the
+account's records take, [§4.4](#44-quota)) and `emailAddress` (the confirmed address, or `null` for an
+account made before IMP-111 that has none yet). A client
 recognises a GoldBox Rerolled server by `server` and `api`.
 
 ### 2.4 Account calls
@@ -163,13 +168,44 @@ recognises a GoldBox Rerolled server by `server` and `api`.
 Names are normalised as [§3.1](#31-names) says before anything else; codes as [§3.4](#34-recovery-and-invite-codes).
 Each call is listed with its checks in order; the first that fails gives the response.
 
-**`signup`**: 403 `sign-up is closed` when `SIGNUP=off` (before reading the body); the body; 429
-when the address has used its sign-ups (every attempt that gets this far counts); 400 `names are 3
-to 24 letters, digits, - or _`; 400 `that name is reserved`; 400 the password problem
-([§3.2](#32-passwords)); 403 `an invite code is needed` (`SIGNUP=invite`, no `invite` string); 409
-`that name is taken`; 503 `no new accounts can be made at the moment` (`MAX_USERS` reached); 403
-`that invite code is not valid` (the invite is used up only when every check before it passed). Then
-the account is made and signed in, and the response carries its first recovery code.
+**`signup`** (IMP-111): 403 `sign-up is closed` when `SIGNUP=off` (before reading the body); the body;
+429 when the address has used its sign-ups (every attempt that gets this far counts); 400 `names are
+3 to 24 letters, digits, - or _`; 400 `that name is reserved`; 400 `an email address is needed, to
+confirm the account and reset a forgotten password` ([§3.7](#37-email-addresses-and-links)); 400 the
+password problem ([§3.2](#32-passwords)); 403 `an invite code is needed` (`SIGNUP=invite`, no
+`invite` string); 409 `that name is taken` (an account has it, or a sign-up for another address is
+waiting for it); 503 `no new accounts can be made at the moment` (`MAX_USERS` reached); 429 `too many
+emails to that address; try again later`; 403 `that invite code is not valid` (the invite is used up
+only when every check before it passed). Then, when the address already belongs to an account, that
+address is sent "you already have an account" (naming the account) and the answer is the same as for
+a new address. Otherwise any earlier sign-up link for this name and address is dropped, a `signup`
+link is made with the password's hash, the address is sent "confirm your account" with the link, and
+the answer is `{ pending: true, email }`; 503 `the confirmation email could not be sent; try again
+later` when sending fails (the link is dropped). No account exists until the link is followed.
+
+**`confirm`**: the body; 429 when the address has used its link attempts; 410 `this link has expired
+or was already used` for an unknown, used, expired or reset link (counted). A `signup` link makes the
+account with its address (409 `that name was taken while the link waited: sign up again with another`
+or `that address now belongs to another account`; 503 at `MAX_USERS`), signs it in and answers
+`{ user, emailAddress, made: true }`. An `email` link gives its account the address (409 when another
+account has it meanwhile), drops its recovery code, and answers `{ user, emailAddress }`; it does not
+sign in.
+
+**`forgot`**: the body; 429 by address; 400 `that is not an email address`; then, when an unlocked
+account has the address, any earlier reset link of the account is dropped, a `reset` link is made and
+the account's address is sent "reset your password". Always `{ sent: true }`, so the answer does not
+tell whether an account has the address.
+
+**`reset`**: the body; 429 by address; 400 the problem with `newPassword`; 410 `this link has expired
+or was already used` for an unknown, used or expired link, or one whose account's generation moved on
+(its password changed another way since); 403 `this account is locked`; then the password is set
+(every session ends) and a new session starts.
+
+**`email`**: the session; the body; 400 `that is not an email address`; the re-entered password as
+for `password`; 409 `that address belongs to another account`; `{ sent: false }` when it is already
+the account's; 429 for too many emails to the address; then any earlier `email` link of the account
+is dropped, an `email` link is made and the new address is sent "confirm your email address" (503
+when sending fails). The account's address changes only when the link is followed.
 
 **`login`**: the body; 429 when the address, or the named account, has used its failures; 401
 `wrong name or password` for an unknown name, a wrong password or a non-string password (counted as
@@ -178,17 +214,15 @@ password); then the account's failure count is reset and a new session starts.
 
 **`logout`**: ends the presented session (if any) and clears the cookie. Always 200.
 
-**`recover`**: the body; 429 by address or name; 400 the problem with `newPassword`; 401 `wrong name
-or recovery code` (a failure for the address and the name); 403 `this account is locked`; then the
+**`recover`** (only accounts made before IMP-111 that still have a recovery code, that is no
+address): the body; 429 by address or name; 400 the problem with `newPassword`; 401 `wrong name or
+recovery code` (a failure for the address and the name); 403 `this account is locked`; then the
 password is set (every session of the account ends), a new recovery code replaces the old, a new
 session starts, and the response carries the new code.
 
 **`password`**: the session; the body; 400 the problem with `newPassword`; 429 when the account has
 used its password re-entries; 403 `wrong password` (counted); then the password is set, every
 session ends, and a new session starts for this browser.
-
-**`recovery-code`**: the session; the body; the re-entered password as for `password`; then a new
-code replaces the old.
 
 **`delete-account`**: the session; the body; the re-entered password; then the account and all its
 records are deleted at once, every session ends, and the cookie is cleared.
@@ -305,9 +339,9 @@ must then match **`^[a-z0-9_-]{3,24}$`**. Names are compared and stored in that 
 - **As typed**: in NFKC form, upper-cased; white space and `-` removed; `O` read as `0`, `I` and `L` as `1`; then
   it must be 20 symbols of the alphabet, else it matches nothing. At most 64 characters are accepted.
 - Stored only as SHA-256 hex of `goldbox-code:` + the normalised code.
-- **Recovery code**: one per account, shown once at sign-up, after each recovery, and on request
-  (`recovery-code`, after the password). Name plus code sets a new password ([§2.4](#24-account-calls)).
-  No email address is collected; there is no other recovery.
+- **Recovery code**: only on accounts made before IMP-111 that have no address yet: name plus code
+  sets a new password and gives a new code ([§2.4](#24-account-calls)). New accounts never get one;
+  confirming an address removes it, and the address recovers the account from then on.
 - **Invite code** (`SIGNUP=invite`): made by the admin CLI, valid for a number of days (default 7),
   single use: taking it deletes it, and an expired one is deleted without being accepted.
 
@@ -330,12 +364,44 @@ the seconds until the oldest entry leaves the window.
 | sign-up | address | 5 / hour | every sign-up attempt that passes the closed check and parses |
 | recovery | address | 10 / 15 min | failed recoveries |
 | recovery | account name | 5 / 15 min | failed recoveries |
-| password re-entry | account | 10 / 15 min | wrong passwords on `password`, `recovery-code`, `delete-account` |
+| password re-entry | account | 10 / 15 min | wrong passwords on `password`, `email`, `delete-account` |
+| reset request | address | 10 / 15 min | every `forgot` that parses |
+| links | address | 20 / 15 min | failed `confirm` and `reset` (unknown, used or expired links) |
+| emails | email address | 3 / hour | every email sent to it ([§3.7](#37-email-addresses-and-links)) |
 
 **The address** is the connection's peer address; with `TRUST_PROXY=1` it is the **last** entry of
 `X-Forwarded-For` (the one the single proxy in front appended), the peer address when the header is
 absent. When more than 50 000 keys are held, expired entries are swept and then the oldest keys
 dropped down to 40 000.
+
+### 3.7 Email addresses and links
+
+(IMP-111.) Every new account has one confirmed address; an address belongs to at most one account.
+
+- **An address** is the submitted string in NFKC form, trimmed: at most 254 characters, one `@`, a
+  dotted domain, none of white space and `"<>(),;:\[]`. It is kept as typed and compared in lower
+  case (`Frank@Example.test` and `frank@example.test` are one address). The address an account has is
+  the one confirmed.
+- **Links** are 32 random bytes in base64url without padding (43 characters), stored only as SHA-256
+  hex of `goldbox-link:` + the token. Three kinds, each single use (taken: deleted, whatever comes
+  next): `signup` (the name, the address, the password's scrypt hash; 24 hours), `email` (an account
+  and a new address; 24 hours), `reset` (an account and its generation; 1 hour). A newer link of the
+  same kind for the same account (and, for sign-up, address) replaces the older.
+- **The link** is `PUBLIC_URL` + `#confirm=<token>` (signup, email) or `#reset=<token>`: the token
+  rides in the fragment, which browsers never send to a server, and the address is never built from
+  a request's `Host`. The app takes the fragment once when it opens, clears it from the address bar
+  (a link opened where the app already runs reloads it), and calls `confirm`, or asks for the new
+  password and calls `reset`.
+- **The emails** are plain text, signed "GoldBox Rerolled", untracked (no open or link tracking):
+  "confirm your account", "you already have an account", "reset your password", "confirm your email
+  address". Each says what to do if the reader did not ask. An address is sent at most **3 emails an
+  hour** (sign-up, reset and address-change together); beyond that `signup` and `email` answer 429 and
+  `forgot` sends nothing.
+- **Sending**: Postmark's HTTP API (`POST https://api.postmarkapp.com/email` with
+  `X-Postmark-Server-Token`; `From` = `EMAIL_FROM`, `MessageStream` = `POSTMARK_STREAM`) when
+  `POSTMARK_API_KEY` is set. A refusal or an unreachable Postmark logs Postmark's error code and
+  message, never the address or the text. Without a key every email is written to the server log
+  instead ("mail (not sent: no POSTMARK_API_KEY) to …"), for a LAN or a test machine.
 
 ## 4. Server storage
 
@@ -351,6 +417,8 @@ users/<name>/<game>/party.json, settings.json                   documents (point
 users/<name>/<game>/folder/<stem>.json, <stem>@<version>/        game-folder files: VAULT.DAT
 sessions/<sha-256 hex of token>.json
 invites/<sha-256 hex of "goldbox-code:" + code>.json
+links/<sha-256 hex of "goldbox-link:" + token>.json                       an emailed link (IMP-111)
+emails/<sha-256 hex of "goldbox-email:" + address in lower case>.json     which account has an address
 ```
 
 Directories are made with mode 0700 and files 0600. Every data path is built from the signed-in
@@ -359,9 +427,11 @@ no dot, slash or backslash can reach a path.
 
 | File | Content |
 |---|---|
-| `account.json` | `{ v: 1, name, created (ms), pw: { alg, N, r, p, salt, hash }, recovery (hash hex), gen, disabled? }` |
+| `account.json` | `{ v: 1, name, created (ms), pw: { alg, N, r, p, salt, hash }, email?, recovery? (hash hex; accounts made before IMP-111 with no address), gen, disabled? }` |
 | session | `{ user, gen, created, expires }` (ms) |
 | invite | `{ created, expires }` (ms) |
+| link | `{ kind: "signup", user, email, pw, created, expires }`, `{ kind: "email", user, email, created, expires }` or `{ kind: "reset", user, gen, created, expires }` |
+| address | `{ user }`; trusted only when that account's `email` is the address |
 | pointer `<id>.json` | `{ updatedAt, meta, files: [names], dir? }`: `dir` is `<id>@<updatedAt>`, the folder holding the files; absent for `docs` |
 
 The files in a version folder are the game's own, byte for byte, under the names the client gave.
@@ -626,17 +696,21 @@ The synced settings are nine localStorage keys: `poolrad.sound`, `poolrad.font`,
 Shown only when a server is present ([§5.11](#511-finding-the-server-and-the-status)): on the games
 screen, in Settings, as a button beside Games and Settings on the party screen, and under ☰ in play.
 The button reads "Sign in / create account" signed out, and "Account: *name* · offline | syncing… |
-*n* to send | synced" signed in. Conflict copies are listed only when a game is open.
+*n* to send | synced" signed in; under ☰ its note is "add an email address, to reset a forgotten
+password" for an account without one. Conflict copies are listed only when a game is open.
 
 | State | Shows |
 |---|---|
 | signed out | "With an account your saved games, autosave, characters, party, journal finds and these settings are kept on this server and come to any browser you sign in on. Without one everything stays in this browser, as before."; "This browser holds *owner*'s data[ (*n* changes not on the server yet)]." when there is an owner; "The server cannot be reached just now." when offline; Name, Password, **Sign in**, **Create account** (not with `SIGNUP=off`), **Forgot password**, **Privacy** |
-| create account | Name (3–24 of letters, digits, `-`, `_`), Password and Again (at least `passwordMin`), Invite code (with `SIGNUP=invite` only); **Create account**, Back; then the recovery code |
-| forgot password | Name, Recovery code, New password and Again; **Set new password**, Back; then the new recovery code |
-| recovery code | "Your recovery code:" and the code; "Keep it somewhere safe (a password manager, or on paper). With your name it sets a new password if you forget yours, and it is shown only now. There is no email recovery."; **I have kept it** |
-| signed in | "Signed in as *name*[ (offline: changes wait in this browser)]." with "last synced *time*" or "syncing…", "*n* change(s) waiting" or "nothing waiting", "*n* not accepted by the server", "*used* of *quota* MB used"; the last error; **Sync now**, **Sign out**, **Sign out and remove this browser's copy**; the conflict copies; **Download my data** (a link to `export`), **Change password**, **New recovery code**, **Delete account**, **Privacy** |
+| create account | Name (3–24 of letters, digits, `-`, `_`), Email, Password and Again (at least `passwordMin`), Invite code (with `SIGNUP=invite` only); "… We email you a link: the account is made when you open it (within 24 hours). The address is used only for that and for resetting a forgotten password."; **Create account**, Back; then *sent*: "Check your email: a link to finish making the account was sent to *address*. It works for 24 hours." |
+| sent | the message; "Nothing there? Look in your spam folder, or ask again in a few minutes."; **OK** |
+| a sign-up link followed | "Confirming…", then signed in: "Welcome, *name*: your account is made and you are signed in."; when this browser holds another account's data, first the question signing in asks ([§5.10](#510-owners-switching-signing-out-forgetting)), and No signs out again keeping this browser's |
+| forgot password | Email; "The address of your account: we email it a link to choose a new password (it works for an hour)."; **Send the link**, Back; then *sent*: "If an account uses *address*, a link to choose a new password is on its way. It works for an hour."; and "An account made before email addresses, with a recovery code and no address yet? **Use the recovery code**" |
+| a reset link followed | New password and Again; **Set new password**, Back; then signed in (the same question as above when another account's data is here): "Your new password is set; other browsers are signed out." |
+| recovery code | Name, Recovery code, New password and Again; **Set new password**, Back; then "Your new recovery code:" and the code, "Keep it until you have added an email address: …"; **I have kept it** |
+| signed in | "Signed in as *name*[ (offline: changes wait in this browser)]." with "last synced *time*" or "syncing…", "*n* change(s) waiting" or "nothing waiting", "*n* not accepted by the server", "*used* of *quota* MB used"; the last error; "Email: *address*", or for an account without one a framed "**Add an email address** so you can reset a forgotten password. Your account was made before addresses were asked for." with **Add an email address**; **Sync now**, **Sign out**, **Sign out and remove this browser's copy**; the conflict copies; **Download my data** (a link to `export`), **Change password**, **Change email** (with an address), **Delete account**, **Privacy** |
 | change password | Current password, New password and Again; "Signs you out on every other browser."; then "Password changed; other browsers are signed out." |
-| new recovery code | Password; "A new recovery code; the old one stops working."; then the code |
+| add or change email | Email, Password; "We email the new address a link; it becomes your account's once you open it (within 24 hours)."; then *sent*: "Check your email: a link to confirm the address was sent to *address*. …"; the followed link: "*address* is now the email address of *name*." |
 | delete account | "This deletes your account and everything the server keeps for it (saved games, characters, settings, for every game). It cannot be undone. This browser keeps its own copy."; Password |
 | privacy | what the server keeps (below) |
 
@@ -645,10 +719,11 @@ The signed-out, create-account and signed-in states end with "The game files (th
 without a request. A server error is shown as its message. The section never redraws over a form
 being filled in.
 
-**Privacy** text: the server keeps the account name, the password and recovery code only as salted
-hashes; the saved games and autosave, characters, party, journal finds and these settings, for each
-game; while signed in, one session cookie (the only cookie, needed to sign in). No email address, no
-tracking, analytics or adverts; the imported game files never leave the browser. Sign-in and sign-up
+**Privacy** text: the server keeps the account name and email address, the password only as a salted
+hash; the saved games and autosave, characters, party, journal finds and these settings, for each
+game; while signed in, one session cookie (the only cookie, needed to sign in). The address is used
+only to confirm the account, to confirm a new address and to send a reset link, through Postmark,
+plain text and untracked. No tracking, analytics or adverts; the imported game files never leave the browser. Sign-in and sign-up
 attempts are counted per network address in memory only, never written to disk, and forgotten
 within the hour; the log notes the time, kind and result of requests, not the address or the data.
 *Download my data* exports everything kept; *Delete account* removes it all from the server at once.
@@ -707,11 +782,15 @@ with a message.
 | `QUOTA_MB` | `20` | integer 1–100 000; MiB per account |
 | `SESSION_DAYS` | `30` | integer 1–365 |
 | `LOG_REQUESTS` | on | off: no per-request lines (errors are still logged) |
+| `PUBLIC_URL` | `http://localhost:<PORT>/` | the address players reach the app at, for the links in emails ([§3.7](#37-email-addresses-and-links)); http(s), query and fragment dropped, `/` added; required, and https, with `POSTMARK_API_KEY` |
+| `POSTMARK_API_KEY` | — | a Postmark server token: emails are sent; unset: they go to the log |
+| `EMAIL_FROM` | — | the From of every email, a sender Postmark has verified (`GoldBox Rerolled <noreply@example.org>`); required with `POSTMARK_API_KEY` |
+| `POSTMARK_STREAM` | `outbound` | the Postmark message stream |
 
 A flag is on for `1`, `true`, `yes` or `on` (any case), off for any other non-empty value, and its
 default when unset or empty. The scrypt cost N = 2^15 is fixed. At start the server prints one line
-(address, data folder, app folder, sign-up mode, and "insecure cookies" / "behind a proxy" when they
-apply). SIGINT or SIGTERM closes it (exit 0, at most 5 s); a second signal exits at once with 1.
+(address, data folder, app folder, sign-up mode, "insecure cookies" / "behind a proxy" when they
+apply, how emails go ("by Postmark" or "to this log") and `PUBLIC_URL`). SIGINT or SIGTERM closes it (exit 0, at most 5 s); a second signal exits at once with 1.
 
 ## 9. Admin CLI
 
@@ -721,21 +800,24 @@ command prints the help and exits 2; no command, `help` or `--help` prints the h
 
 | Command | Effect |
 |---|---|
-| `add-user <name>` | creates an account (name rules and reserved names apply; `MAX_USERS` does not); the password is prompted twice at a terminal, else the first line of standard input; prints the recovery code |
-| `reset-password <name>` | sets a new password (prompted as above): every session ends; prints a new recovery code |
+| `add-user <name> [--email <address>]` | creates an account (name rules and reserved names apply; `MAX_USERS` does not), with the address taken as confirmed (refused when another account has it); the password is prompted twice at a terminal, else the first line of standard input |
+| `set-email <name> <address\|--none>` | gives the account an address, taken as confirmed (its recovery code goes), or removes it |
+| `reset-password <name>` | sets a new password (prompted as above): every session ends |
 | `disable-user <name>` | locks the account: it cannot sign in, its sessions end |
 | `enable-user <name>` | unlocks it |
 | `remove-user <name> [--yes]` | deletes the account and all its data, after a yes/no question at a terminal; without a terminal only with `--yes` |
-| `list-users` | one line per account: name, creation date, `LOCKED`, storage used |
+| `list-users` | one line per account: name, creation date, `LOCKED`, storage used, the address or `(no email)` |
 | `create-invite [--days N]` | prints a single-use invite code valid N days (1–365, default 7) and its expiry (UTC) |
 | `stats` | the number of accounts (locked, the limit, the sign-up mode), stored sessions, open invites, storage used and the quota |
-| `prune` | deletes expired or orphaned sessions (account gone, locked or changed) and expired invites, and says how many |
+| `prune` | deletes expired or orphaned sessions (account gone, locked or changed), expired invites and expired email links, and says how many |
 
 ## 10. Logging
 
 With `LOG_REQUESTS` on, one line per request: `<METHOD> <path> <status> <ms>ms`, where a record path
 is shortened to `/api/v1/games/<game>/<kind>/…` (ids are character names) and any path to 200
-characters; never the query string, addresses, bodies, cookies, tokens, passwords or codes. Errors
+characters; never the query string, addresses, bodies, cookies, tokens, passwords or codes. Without
+`POSTMARK_API_KEY` the emails themselves are logged ([§3.7](#37-email-addresses-and-links)): that mode
+is for a LAN or a test machine. Errors
 log `storage error <code>` or `error on <METHOD> <path>: <message>`.
 
 ## Validation
@@ -745,7 +827,9 @@ data folder (from `web/`: `npx vitest run test/server.test.ts test/sync.test.ts`
 
 - `web/test/server.test.ts`: public endpoints and the headers (§2.3, §7); HSTS and the secure
   cookie (§3.3); sign-up checks, closed and invite modes, the address limit, `MAX_USERS` (§2.4, §3);
-  sign-in, sessions, password change, recovery, locking (§3); data: sessions, the header and
+  sign-in, sessions, password change, recovery, locking (§3); email addresses and links: sign-up by
+  link, expiry, a waiting name, an address that has an account, sending failures, resets, the per-address
+  limit, address changes, Postmark's request and the settings (§2.4, §3.7, §8); data: sessions, the header and
   isolation, validation of games, kinds, ids and file names, byte-for-byte storage and versions, the
   quota, request size, concurrent writes, the export, account deletion, DOSBox-ready files (§2.5, §4);
   the admin CLI (§9).

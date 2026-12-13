@@ -151,6 +151,7 @@ implementation's: *done*, or what remains.
 | IMP-005 | offline app, single file | [pwa-and-build.md](pwa-and-build.md), [storage.md §2](storage.md#2-the-game-files-database) | required | — | done; importing GOG's `.pkg` installer directly is not (folder or files only) |
 | IMP-006 | export and import as the original's files | [storage.md §6](storage.md#6-journal-finds-and-the-gbr-sidecar), [§7](storage.md#7-export-and-import), [screens.md §1.8](screens.md#18-export-and-import) | required | — | done |
 | IMP-072 | accounts and server storage | [accounts-and-sync.md](accounts-and-sync.md) | optional (needs a server) | — | done |
+| IMP-111 | email addresses for accounts: confirmed sign-up, reset by email | [accounts-and-sync.md §3.7](accounts-and-sync.md#37-email-addresses-and-links), [§6](accounts-and-sync.md#6-the-account-section) | optional (needs a server) | — | done |
 | IMP-025 | the Debug panel | [screens.md §12](screens.md#12-debug), [port-data.md §6](../D-appendices/port-data.md#6-debug-jumps-and-finale), [B-model/host-contracts.md §3.1](../B-model/host-contracts.md#31-life-cycle) | optional (not part of the game) | — | done |
 
 **IMP-009** was never assigned: the register skips from IMP-008 to IMP-010.
@@ -169,6 +170,6 @@ the original switches its entry off (0x36DCD).
 
 ## Validation
 
-- Every IMP id of the register appears in §1–§5 (109 ids; IMP-009 unassigned), checked by listing
+- Every IMP id of the register appears in §1–§5 (110 ids; IMP-009 unassigned), checked by listing
   `^| IMP-` in [IMPROVEMENTS.md](../../IMPROVEMENTS.md) against this file (2026-10-25).
 - [CONFORMANCE.md](../CONFORMANCE.md), "Departures".

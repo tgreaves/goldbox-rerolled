@@ -1,25 +1,39 @@
-// Settings → Account (IMP-072): sign in, create an account, recover a forgotten password, the sync
-// status and conflict copies, and the account's own management (password, recovery code, data
-// export, deletion, privacy). Shown only when a GoldBox Rerolled server answers beside the app.
+// Settings → Account (IMP-072): sign in, create an account (confirmed by an emailed link, IMP-111),
+// reset a forgotten password by email, the sync status and conflict copies, and the account's own
+// management (email address, password, data export, deletion, privacy). Shown only when a GoldBox
+// Rerolled server answers beside the app. The links in the emails open the app with
+// #confirm=<token> or #reset=<token>, taken here once and cleared from the address bar.
 import {
-  accountStatus, changePassword, deleteAccount, exportUrl, newRecoveryCode, onAccountStatus, ownerClash, recover,
-  signIn, signOut, signUp, syncNow, type AccountStatus,
+  accountStatus, changeEmail, changePassword, confirmLink, deleteAccount, exportUrl, forgotPassword, onAccountStatus,
+  ownerClash, recover, resetPassword, signIn, signOut, signUp, syncNow, takeSignedIn, type AccountStatus,
 } from '../store/account'
 import { deleteConflict, listConflicts, restoreConflict, type ConflictCopy } from '../store/user'
 import { escape, parchmentPanel } from './sheet'
 
-type Mode = 'view' | 'signup' | 'recover' | 'password' | 'newcode' | 'delete' | 'privacy' | 'code'
+type Mode = 'view' | 'signup' | 'forgot' | 'recover' | 'reset' | 'email' | 'password' | 'delete' | 'privacy' | 'code' | 'sent'
 /** survives the settings panel redrawing itself */
-const ui: { mode: Mode; message: string; code: string } = { mode: 'view', message: '', code: '' }
+const ui: { mode: Mode; message: string; code: string; link: { what: 'confirm' | 'reset'; token: string } | null } = { mode: 'view', message: '', code: '', link: null }
+
+// a link from an email, taken once when the app opens (the fragment never reaches the server)
+{
+  const m = /^#(confirm|reset)=([A-Za-z0-9_-]{43})$/.exec(typeof location === 'undefined' ? '' : location.hash)
+  if (m) {
+    ui.link = { what: m[1] as 'confirm' | 'reset', token: m[2] }
+    try { history.replaceState(null, '', location.pathname + location.search) } catch { /* the address bar keeps it */ }
+  }
+  // a link opened in a tab where the app already runs changes only the fragment: start afresh to take it
+  if (typeof addEventListener === 'function') addEventListener('hashchange', () => { if (/^#(confirm|reset)=/.test(location.hash)) location.reload() })
+}
 
 const PRIVACY = `<h3>Privacy</h3>
   <p>When you have an account, this server keeps:</p>
   <ul>
-    <li>your account name, and your password and recovery code only as salted hashes;</li>
+    <li>your account name and email address, and your password only as a salted hash;</li>
     <li>your saved games and autosave, characters, party, journal finds and the settings shown here, for each game;</li>
     <li>while you are signed in, one session cookie (the only cookie; it is needed to sign in).</li>
   </ul>
-  <p>No email address, no tracking, analytics or adverts. The imported game files (the DAX files, <code>START.EXE</code> and the rest) never leave this browser.
+  <p>Your email address is used only to confirm your account, to confirm a new address and to send a link when you forget your password; the emails go out through Postmark, plain text, without tracking. Nothing else is ever sent to it.</p>
+  <p>No tracking, analytics or adverts. The imported game files (the DAX files, <code>START.EXE</code> and the rest) never leave this browser.
   To limit sign-in and sign-up attempts the server counts them per network address in memory only: never written to disk, forgotten within the hour.
   Its log notes the time, kind and result of requests, not your address or your data.</p>
   <p>You can download everything kept for you (<em>Download my data</em>) and delete your account, which removes it all from the server straight away.
@@ -41,19 +55,42 @@ function render(s: AccountStatus, gameOpen = true): string {
   const back = `<button type="button" data-mode="view">Back</button>`
   switch (ui.mode) {
     case 'code':
-      return `${head}<p>Your recovery code:</p><p class="acct-code"><strong>${escape(ui.code)}</strong></p>
-        <p class="muted">Keep it somewhere safe (a password manager, or on paper). With your name it sets a new password if you forget yours, and it is shown only now. There is no email recovery.</p>
+      return `${head}<p>Your new recovery code:</p><p class="acct-code"><strong>${escape(ui.code)}</strong></p>
+        <p class="muted">Keep it until you have added an email address: with your name it sets a new password if you forget yours, and it is shown only now. Once your account has an address, a forgotten password is reset by email and the code stops working.</p>
         <div class="nc-opts"><button type="button" class="primary" data-mode="view">I have kept it</button></div>`
+    case 'sent':
+      return `${head}<p class="message" role="status">${escape(ui.message)}</p>
+        <p class="muted">Nothing there? Look in your spam folder, or ask again in a few minutes.</p>
+        <div class="nc-opts"><button type="button" class="primary" data-mode="view">OK</button></div>`
     case 'privacy':
       return `${head}${PRIVACY}<div class="nc-opts">${back}</div>`
     case 'signup':
       return `${head}${msg}<form class="acct" data-form="signup">
         ${field('Name', 'user', 'text', 'username', 'required minlength="3" maxlength="24" pattern="[A-Za-z0-9_\\-]{3,24}"')}
+        ${field('Email', 'email', 'email', 'email', 'required maxlength="254"')}
         ${field('Password', 'password', 'password', 'new-password', `required minlength="${min}"`)}
         ${field('Again', 'again', 'password', 'new-password', `required minlength="${min}"`)}
         ${s.config?.signup === 'invite' ? field('Invite code', 'invite', 'text', 'off', 'required') : ''}
-        <p class="muted">A name of 3 to 24 letters, digits, - or _; a password of at least ${min} characters. No email address is asked for: you will be shown a recovery code to keep instead.</p>
+        <p class="muted">A name of 3 to 24 letters, digits, - or _; a password of at least ${min} characters. We email you a link: the account is made when you open it (within 24 hours). The address is used only for that and for resetting a forgotten password.</p>
         <div class="nc-opts"><button class="primary">Create account</button>${back}</div></form>${note}`
+    case 'forgot':
+      return `${head}${msg}<form class="acct" data-form="forgot">
+        ${field('Email', 'email', 'email', 'email', 'required maxlength="254"')}
+        <p class="muted">The address of your account: we email it a link to choose a new password (it works for an hour).</p>
+        <div class="nc-opts"><button class="primary">Send the link</button>${back}</div>
+        <p class="muted">An account made before email addresses, with a recovery code and no address yet? <button type="button" class="linklike" data-mode="recover">Use the recovery code</button></p></form>`
+    case 'reset':
+      return `${head}${msg}<form class="acct" data-form="reset">
+        ${field('New password', 'password', 'password', 'new-password', `required minlength="${min}"`)}
+        ${field('Again', 'again', 'password', 'new-password', `required minlength="${min}"`)}
+        <p class="muted">At least ${min} characters. Signs you in here and out everywhere else.</p>
+        <div class="nc-opts"><button class="primary">Set new password</button>${back}</div></form>`
+    case 'email':
+      return `${head}${msg}<form class="acct" data-form="email">
+        ${field('Email', 'email', 'email', 'email', 'required maxlength="254"')}
+        ${field('Password', 'current', 'password', 'current-password', 'required')}
+        <p class="muted">We email the new address a link; it becomes your account's once you open it (within 24 hours).${s.email ? ` Until then resets still go to ${escape(s.email)}.` : ''}</p>
+        <div class="nc-opts"><button class="primary">Send the link</button>${back}</div></form>`
     case 'recover':
       return `${head}${msg}<form class="acct" data-form="recover">
         ${field('Name', 'user', 'text', 'username', 'required')}
@@ -69,11 +106,6 @@ function render(s: AccountStatus, gameOpen = true): string {
         ${field('Again', 'again', 'password', 'new-password', `required minlength="${min}"`)}
         <p class="muted">Signs you out on every other browser.</p>
         <div class="nc-opts"><button class="primary">Change password</button>${back}</div></form>`
-    case 'newcode':
-      return `${head}${msg}<form class="acct" data-form="newcode">
-        ${field('Password', 'current', 'password', 'current-password', 'required')}
-        <p class="muted">A new recovery code; the old one stops working.</p>
-        <div class="nc-opts"><button class="primary">New recovery code</button>${back}</div></form>`
     case 'delete':
       return `${head}${msg}<form class="acct" data-form="delete">
         <p>This deletes your account and everything the server keeps for it (saved games, characters, settings, for every game). It cannot be undone. This browser keeps its own copy.</p>
@@ -88,7 +120,7 @@ function render(s: AccountStatus, gameOpen = true): string {
       <form class="acct" data-form="signin">
         ${field('Name', 'user', 'text', 'username', 'required')}
         ${field('Password', 'password', 'password', 'current-password', 'required')}
-        <div class="nc-opts"><button class="primary">Sign in</button>${s.config?.signup !== 'off' ? '<button type="button" data-mode="signup">Create account</button>' : ''}<button type="button" data-mode="recover">Forgot password</button><button type="button" data-mode="privacy">Privacy</button></div>
+        <div class="nc-opts"><button class="primary">Sign in</button>${s.config?.signup !== 'off' ? '<button type="button" data-mode="signup">Create account</button>' : ''}<button type="button" data-mode="forgot">Forgot password</button><button type="button" data-mode="privacy">Privacy</button></div>
       </form>${note}`
   }
   const bits = [
@@ -100,9 +132,11 @@ function render(s: AccountStatus, gameOpen = true): string {
   return `${head}${msg}
     <p>Signed in as <strong>${escape(s.user)}</strong>${s.online ? '' : ' (offline: changes wait in this browser)'}. <span class="muted">${bits.join(' · ')}</span></p>
     ${s.error ? `<p class="message">${escape(s.error)}</p>` : ''}
+    ${s.email === null ? `<div class="acct-nudge"><p><strong>Add an email address</strong> so you can reset a forgotten password. Your account was made before addresses were asked for.</p>
+      <div class="nc-opts"><button type="button" class="primary" data-mode="email">Add an email address</button></div></div>` : s.email ? `<p class="muted">Email: ${escape(s.email)}</p>` : ''}
     <div class="nc-opts"><button type="button" data-act="sync">Sync now</button><button type="button" data-act="signout">Sign out</button><button type="button" data-act="forget" title="For a shared computer">Sign out and remove this browser's copy</button></div>
     ${gameOpen ? '<div class="acct-conflicts"></div>' : ''}
-    <div class="nc-opts acct-manage"><a class="button" href="${escape(exportUrl())}" download>Download my data</a><button type="button" data-mode="password">Change password</button><button type="button" data-mode="newcode">New recovery code</button><button type="button" data-mode="delete">Delete account</button><button type="button" data-mode="privacy">Privacy</button></div>
+    <div class="nc-opts acct-manage"><a class="button" href="${escape(exportUrl())}" download>Download my data</a><button type="button" data-mode="password">Change password</button>${s.email ? '<button type="button" data-mode="email">Change email</button>' : ''}<button type="button" data-mode="delete">Delete account</button><button type="button" data-mode="privacy">Privacy</button></div>
     ${note}`
 }
 
@@ -127,7 +161,8 @@ export function mountAccount(el: HTMLElement, gameOpen = true) {
   const stop = onAccountStatus(() => {
     if (!el.isConnected) { stop(); return }
     // never redraw over a form being filled in
-    if (ui.mode === 'view' && !el.querySelector('form.acct input:focus') && !hasInput(el)) draw()
+    // (or drawn empty before the server answered: a link's form waits for that)
+    if ((ui.mode === 'view' || !el.childElementCount) && !el.querySelector('form.acct input:focus') && !hasInput(el)) draw()
   })
   const go = (mode: Mode, message = '') => { ui.mode = mode; ui.message = message; draw() }
   const busy = async (f: () => Promise<void>) => {
@@ -160,7 +195,7 @@ export function mountAccount(el: HTMLElement, gameOpen = true) {
     e.preventDefault()
     const v = (n: string) => (form.elements.namedItem(n) as HTMLInputElement | null)?.value ?? ''
     const kind = form.dataset.form
-    if ((kind === 'signup' || kind === 'recover' || kind === 'password') && v('password') !== v('again')) {
+    if ((kind === 'signup' || kind === 'recover' || kind === 'password' || kind === 'reset') && v('password') !== v('again')) {
       ui.message = 'The two passwords differ.'
       el.querySelector('.message')?.remove()
       form.insertAdjacentHTML('beforebegin', `<p class="message" role="status">${ui.message}</p>`)
@@ -170,13 +205,27 @@ export function mountAccount(el: HTMLElement, gameOpen = true) {
       const clash = ownerClash(v('user'))
       return !clash || confirm(`This browser holds ${clash.owner}'s saved games and characters${clash.pending ? `, with ${clash.pending} changes not yet on the server that would be lost` : ''}. Signing in as ${v('user').trim().toLowerCase()} replaces them with that account's (${clash.owner}'s stay on the server). Go on?`)
     }
-    if ((kind === 'signin' || kind === 'signup' || kind === 'recover') && !clashOk()) return
+    if ((kind === 'signin' || kind === 'recover') && !clashOk()) return
     void busy(async () => {
       if (kind === 'signin') { await signIn(v('user'), v('password')); go('view') }
-      else if (kind === 'signup') { ui.code = await signUp(v('user'), v('password'), v('invite') || undefined); go('code') }
+      else if (kind === 'signup') {
+        const to = await signUp(v('user'), v('email'), v('password'), v('invite') || undefined)
+        go('sent', `Check your email: a link to finish making the account was sent to ${to}. It works for 24 hours.`)
+      } else if (kind === 'forgot') {
+        await forgotPassword(v('email'))
+        go('sent', `If an account uses ${v('email').trim()}, a link to choose a new password is on its way. It works for an hour.`)
+      } else if (kind === 'reset') {
+        const token = ui.link?.token ?? ''
+        const user = await resetPassword(token, v('password'))
+        ui.link = null
+        await adopt(user)
+        go('view', 'Your new password is set; other browsers are signed out.')
+      } else if (kind === 'email') {
+        const r = await changeEmail(v('email'), v('current'))
+        go(r.sent ? 'sent' : 'view', r.sent ? `Check your email: a link to confirm the address was sent to ${r.email}. It works for 24 hours.` : 'That is already your address.')
+      }
       else if (kind === 'recover') { ui.code = await recover(v('user'), v('code'), v('password')); go('code') }
       else if (kind === 'password') { await changePassword(v('current'), v('password')); go('view', 'Password changed; other browsers are signed out.') }
-      else if (kind === 'newcode') { ui.code = await newRecoveryCode(v('current')); go('code') }
       else if (kind === 'delete') {
         if (!confirm('Delete your account and all its data on the server? This cannot be undone.')) { draw(); return }
         await deleteAccount(v('current'))
@@ -185,8 +234,34 @@ export function mountAccount(el: HTMLElement, gameOpen = true) {
     })
   })
 
+  /**
+   * A link signed this browser in to `user`: take that account's data, as signing in does; when this
+   * browser holds another account's, only after asking (no: sign out again, keeping this browser's).
+   */
+  async function adopt(user: string) {
+    const clash = ownerClash(user)
+    if (clash && !confirm(`This browser holds ${clash.owner}'s saved games and characters${clash.pending ? `, with ${clash.pending} changes not yet on the server that would be lost` : ''}. Use ${user}'s instead (${clash.owner}'s stay on the server)?`)) {
+      await signOut(false)
+      return
+    }
+    await takeSignedIn(user)
+  }
+
   if (ui.mode === 'code' && !ui.code) ui.mode = 'view'
-  if (ui.mode !== 'code') { ui.mode = 'view'; ui.message = '' }
+  if (ui.mode !== 'code' && ui.mode !== 'sent') { ui.mode = 'view'; ui.message = '' }
+  // a link from an email, once
+  if (ui.link?.what === 'reset') { ui.mode = 'reset'; el.scrollIntoView?.({ block: 'start' }) }
+  else if (ui.link?.what === 'confirm') {
+    const token = ui.link.token
+    ui.link = null
+    ui.message = 'Confirming…'
+    el.scrollIntoView?.({ block: 'start' })
+    void busy(async () => {
+      const r = await confirmLink(token)
+      if (r.made && r.signedIn) await adopt(r.user)
+      go('view', r.made ? `Welcome, ${r.user}: your account is made and you are signed in.` : `${r.email} is now the email address of ${r.user}.`)
+    })
+  }
   draw()
 }
 

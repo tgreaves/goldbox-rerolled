@@ -16,8 +16,9 @@ export class ApiError extends Error {
   get signedOut() { return this.status === 401 }
 }
 
-export interface ServerConfig { server: 'goldbox-rerolled'; api: number; signup: 'open' | 'invite' | 'off'; passwordMin: number; quota: number }
-export interface Me extends ServerConfig { user: string | null; used?: number }
+export interface ServerConfig { server: 'goldbox-rerolled'; api: number; signup: 'open' | 'invite' | 'off'; passwordMin: number; quota: number; email?: boolean }
+/** `emailAddress`, signed in: the account's confirmed address, or null when it has none yet (IMP-111) */
+export interface Me extends ServerConfig { user: string | null; used?: number; emailAddress?: string | null }
 export interface Listed { kind: Kind; id: string; updatedAt: number; meta: Record<string, unknown> }
 export interface Remote extends Rec { updatedAt: number }
 export type PutResult = { ok: true; updatedAt: number } | { ok: false; conflict: number }

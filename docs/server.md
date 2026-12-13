@@ -7,7 +7,7 @@ serves the built app, replacing `vite preview`. The **game files are never uploa
 imports its own copy. Without the server (static hosting, the single-file build, `npm run dev`) the
 Account section hides itself and everything works as before.
 
-This guide is about running one. The contract (the HTTP API, accounts, sessions and recovery codes,
+This guide is about running one. The contract (the HTTP API, accounts, sessions, email addresses and links,
 the data layout, the sync rules, the security headers, every configuration variable and the admin
 commands) is specified in [spec/C-port/accounts-and-sync.md](../spec/C-port/accounts-and-sync.md);
 the browser's own storage in [spec/C-port/storage.md](../spec/C-port/storage.md); the Docker image's
@@ -41,11 +41,17 @@ usually sets:
 - `TRUST_PROXY=1` (with `HOST` left at `127.0.0.1`) behind one reverse proxy on the same machine.
 - `SIGNUP` (`open`, `invite`, `off`), `MAX_USERS`, `QUOTA_MB` (per account), `SESSION_DAYS`.
 - `LOG_REQUESTS=0` to log errors only.
+- Email (IMP-111): `PUBLIC_URL` (the address players reach the app at, used in the emailed links;
+  https), `POSTMARK_API_KEY` (a Postmark server token), `EMAIL_FROM` (a sender Postmark has verified),
+  `POSTMARK_STREAM` (default `outbound`). Without `POSTMARK_API_KEY` no email is sent: each one,
+  link included, is written to the server's log instead, which is how a LAN or a test machine signs
+  people up (read the link from `journalctl --user -u goldbox-rerolled` or `docker compose logs`).
 
 ## Data layout
 
 Everything is in `DATA_DIR`: `users/<name>/` (the account and its records, one folder per game),
-`sessions/` and `invites/` (hashed). The format is specified in
+`sessions/`, `invites/` and `links/` (the emailed links, hashed), and `emails/` (which account each
+address belongs to, by its hash). The format is specified in
 [accounts-and-sync.md §4](../spec/C-port/accounts-and-sync.md#4-server-storage). Two things matter
 for operating it:
 
@@ -66,15 +72,16 @@ while it runs. What each command does is in
 [accounts-and-sync.md §9](../spec/C-port/accounts-and-sync.md#9-admin-cli).
 
 ```sh
-node server/admin.ts add-user <name>            # password prompted twice (or the first line of stdin); prints a recovery code
-node server/admin.ts reset-password <name>      # new password, signed out everywhere, new recovery code
+node server/admin.ts add-user <name> [--email <address>]   # password prompted twice (or the first line of stdin); the address taken as confirmed
+node server/admin.ts set-email <name> <address|--none>     # give an account an address (confirmed), or remove it
+node server/admin.ts reset-password <name>      # new password, signed out everywhere (for someone who lost their email too)
 node server/admin.ts disable-user <name>        # locked: cannot sign in, sessions end
 node server/admin.ts enable-user <name>
 node server/admin.ts remove-user <name> [--yes] # the account and all its data
-node server/admin.ts list-users                 # name, created, LOCKED, storage used
+node server/admin.ts list-users                 # name, created, LOCKED, storage used, email address
 node server/admin.ts create-invite [--days N]   # single-use sign-up code for SIGNUP=invite (default 7 days)
 node server/admin.ts stats                      # accounts, sessions, open invites, storage
-node server/admin.ts prune                      # delete expired sessions and invites
+node server/admin.ts prune                      # delete expired sessions, invites and email links
 ```
 
 ## systemd (without Docker)
@@ -197,15 +204,30 @@ extracting into an empty volume while the app is stopped.
   accounts stay in old backups until they age out (say so in your privacy note if you keep them long).
 - **Updating.** `git pull`, rebuild the app (`npm ci && npm run build` in `web/`, or `docker compose up
   -d --build`), restart. Sessions and data carry over.
-- **Housekeeping.** `node server/admin.ts prune` now and then (expired sessions and invites);
+- **Housekeeping.** `node server/admin.ts prune` now and then (expired sessions, invites and email links);
   `stats` for storage; watch `/api/v1/health`.
 - **Where it runs.** Exposing a service from a home network opens that network to the internet: a
   vulnerability in the service, Node or the proxy would put every device behind the router within reach.
   A small VPS, or at least a separate VM or DMZ network segment with no route to the home LAN, is the
   safer home for a public instance.
+- **Email (Postmark).** Sign-up, address changes and forgotten passwords go by email (IMP-111). In
+  Postmark: a server for this site (its **Server API token** is `POSTMARK_API_KEY`), and the sending
+  domain verified under Sender Signatures: add the DKIM and Return-Path records Postmark shows to the
+  domain's DNS (with Cloudflare, as DNS-only records). Then set `PUBLIC_URL=https://<your domain>/`,
+  `EMAIL_FROM="GoldBox Rerolled <noreply@<your domain>>"` and the token, and restart: the start-up line
+  says "email by Postmark". Postmark's activity page shows each message; the server logs only
+  Postmark's error code when one is refused, never addresses. Postmark accounts start in test mode
+  (sending only to the account's own domain) until Postmark approves them.
+- **Behind a Cloudflare tunnel.** `cloudflared` is the one proxy: set `TRUST_PROXY=1` and route the
+  hostname to the container (`http://goldbox-rerolled:8080` on the tunnel's Docker network). Cloudflare
+  appends the visitor's address as the last `X-Forwarded-For` entry; check after deploying that the
+  rate limits see visitors, not Cloudflare (two browsers on different networks should not share a
+  sign-in failure count). HTTPS is Cloudflare's: no certificate on the server.
 - **Sign-up.** `SIGNUP=open` lets anyone make an account (limited per address, by `MAX_USERS` and by
   quota). `invite` with `create-invite` codes keeps it to people you choose; `off` closes it.
 - **Privacy (UK GDPR).** Settings → Account → Privacy tells players what is kept
   ([accounts-and-sync.md §6](../spec/C-port/accounts-and-sync.md#6-the-account-section)); *Download my
-  data* exports it all; *Delete account* removes the account folder and its sessions at once. The log
-  holds one line per request without addresses, record ids or bodies.
+  data* exports it all; *Delete account* removes the account folder, its address and its sessions at
+  once. The log holds one line per request without addresses, record ids or bodies. Email addresses
+  are personal data: they are kept only on accounts (and in links for a day), used only for the
+  account emails, and Postmark processes them as your email provider; say so in your privacy note.
