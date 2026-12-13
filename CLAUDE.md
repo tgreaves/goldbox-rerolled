@@ -146,7 +146,12 @@ close disassemblers (REA's Ghidra sessions) after use, no unbounded background j
   127.0.0.1:8080 (`docs/environment.md`, "Tristan's Mac"); DOSBox Staging and NASM are installed; git's
   network operations go through `transfer-repo.sh` (Tristan pushes). Tristan likes to watch browser runs:
   launch Playwright's Chrome with `headless: false` and a `slowMo`.
-- `server/` (accounts and sync) runs on the dev server's LAN as a systemd user service (port 8080,
-  `docs/environment.md`) but is not deployed publicly. It is meant to become a public service with
-  open sign-up, so treat every change there as internet-facing (`docs/server.md`, "Running it publicly").
+- `server/` (accounts and sync) is **public at https://goldboxrerolled.games** since 2026-12-13: Docker
+  on Tristan's DigitalOcean VPS (`ssh vme`; repo `~/goldbox-rerolled`, compose `~/goldbox`, container
+  `goldbox-rerolled` on the `docker_default` network) behind the Compunet Cloudflare tunnel, open
+  sign-up with email confirmation (IMP-111; Postmark token in `~/goldbox/.env`, not in git). Update:
+  `cd ~/goldbox-rerolled && git pull && cd ~/goldbox && GIT_COMMIT=$(git -C ../goldbox-rerolled rev-parse
+  --short HEAD) docker compose up -d --build`. It also runs on the dev server's LAN as a systemd user
+  service (port 8080, `docs/environment.md`, emails to its log). Every change there is internet-facing
+  (`docs/server.md`, "Running it publicly").
 - **What to do next**: [`TODO.md`](TODO.md), "Next steps" first; everything open is listed there by game.

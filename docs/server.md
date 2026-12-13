@@ -220,9 +220,10 @@ extracting into an empty volume while the app is stopped.
   (sending only to the account's own domain) until Postmark approves them.
 - **Behind a Cloudflare tunnel.** `cloudflared` is the one proxy: set `TRUST_PROXY=1` and route the
   hostname to the container (`http://goldbox-rerolled:8080` on the tunnel's Docker network). Cloudflare
-  appends the visitor's address as the last `X-Forwarded-For` entry; check after deploying that the
-  rate limits see visitors, not Cloudflare (two browsers on different networks should not share a
-  sign-in failure count). HTTPS is Cloudflare's: no certificate on the server.
+  appends the visitor's address as the last `X-Forwarded-For` entry, so the rate limits see visitors,
+  and an `X-Forwarded-For` a visitor sends does not get past them (checked on the public instance,
+  2026-12-13: 20 failed sign-ins from one network gave 429 there, with or without a forged header,
+  while another network still got 401). HTTPS is Cloudflare's: no certificate on the server.
 - **Sign-up.** `SIGNUP=open` lets anyone make an account (limited per address, by `MAX_USERS` and by
   quota). `invite` with `create-invite` codes keeps it to people you choose; `off` closes it.
 - **Privacy (UK GDPR).** Settings → Account → Privacy tells players what is kept
