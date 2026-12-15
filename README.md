@@ -82,3 +82,10 @@ What is still to do is in [`TODO.md`](TODO.md); open questions about the origina
 ## Credits and legal
 
 *Pool of Radiance* and the Gold Box games were made by Strategic Simulations, Inc. under licence from TSR; the engine was led by Chuck Kroegel and the game designed with George MacDonald. *Advanced Dungeons & Dragons* and *Forgotten Realms* belong to Wizards of the Coast. This is an independent fan project, not affiliated with or endorsed by any of them. It contains no game data: to play, you need your own copy of the game. The journal entries, proclamations and tavern tales (from the printed Adventurer's Journal) and their maps come from the [Pool of Radiance Wiki](https://poolofradiance.fandom.com/wiki/Journal_Entries) on Fandom, used under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/); sources in `web/src/data/journal.json`. *Curse of the Azure Bonds*' journal text comes from the [Gold Box Wiki](https://goldbox.fandom.com/wiki/Curse_of_the_Azure_Bonds/Journal) on Fandom, under the same licence (`web/src/data/coab-journal.json`). *Secret of the Silver Blades*' journal text was transcribed from a scan of the printed Adventurer's Journal (SSI, 1990) (`web/src/data/sotsb-journal.json`); it is of use only with the game, which the player supplies.
+
+## Licence
+
+- **GoldBox Rerolled** (code, tests, tools, server, configuration, spec and docs): MIT, see [`LICENSE`](LICENSE).
+- **No game data** is included; the games, and the AD&D and Forgotten Realms names, belong to their owners.
+- **The Pool of Radiance and Curse of the Azure Bonds journals** (`web/src/data/journal.json`, `web/src/data/coab-journal.json`) and **the journal images** (`web/public/journal/`): CC BY-SA 3.0, from the Fandom wikis credited above.
+- **The Secret of the Silver Blades journal** (`web/src/data/sotsb-journal.json`): a transcription of SSI's printed Adventurer's Journal, which remains its owners' copyright; not covered by the MIT licence.
